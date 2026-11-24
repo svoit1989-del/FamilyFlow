@@ -385,6 +385,19 @@ button { cursor: pointer; border: none; background: none; font: inherit; }
   color: var(--muted);
   margin-top: 1px;
 }
+.aufgaben-abschnitt {
+  list-style: none; margin-top: 6px; padding-top: 8px;
+  border-top: 1px solid rgba(0,0,0,.08);
+  font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; opacity: .6;
+}
+.aufgaben-sync-hinweis {
+  list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  font-size: 13px; padding: 8px 10px; border-radius: 10px; background: #FFF4D6; color: #6B4E00;
+}
+.aufgaben-sync-btn {
+  border: 1px solid #C79A00; background: #fff; color: #6B4E00; border-radius: 8px;
+  padding: 5px 10px; font-size: 13px; font-weight: 600; cursor: pointer;
+}
 .aufgabe-ueberfaellig {
   font-size: 0.72rem;
   font-weight: 700;
@@ -3219,6 +3232,19 @@ function getFolgeaufgabenFuerHeute() {
   return folgeaufgaben;
 }
 
+function bindeAufgabenSyncBtn(list) {
+  const btn = list.querySelector('#aufgabenSyncBtn');
+  if (!btn) return;
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    btn.textContent = 'Lädt…';
+    // Antippen erlaubt dem Browser das Anmelde-Fenster
+    const ok = await syncGoogleTermineUndAufgaben();
+    if (!ok) { connectGoogle(); }
+    else showToast('Termine und Aufgaben aktualisiert ✓');
+  });
+}
+
 function renderAufgaben() {
   const list = document.getElementById('aufgabenList');
   const todayStr = today();
@@ -3262,13 +3288,23 @@ function renderAufgaben() {
     });
   }
 
-  if (!heutigeAufgaben.length) {
-    list.innerHTML = '<li class="empty-state">Tag erledigt 🎉</li>';
+  // Offene Aufgaben ohne Fälligkeitsdatum (Google Tasks ohne Datum oder
+  // in der App ohne Datum angelegt) -- eigener Abschnitt unter den heutigen
+  const ohneDatum = state.aufgaben.filter(a => !a.date && !a.done);
+
+  const syncHinweis = _googleAnmeldungAbgelaufen
+    ? `<li class="aufgaben-sync-hinweis">⚠️ Google-Anmeldung abgelaufen – Aufgaben evtl. nicht aktuell.
+         <button type="button" class="aufgaben-sync-btn" id="aufgabenSyncBtn">Jetzt aktualisieren</button></li>`
+    : '';
+
+  if (!heutigeAufgaben.length && !ohneDatum.length) {
+    list.innerHTML = syncHinweis + '<li class="empty-state">Tag erledigt 🎉</li>';
+    bindeAufgabenSyncBtn(list);
     return;
   }
 
   const todayStrForDisplay = today();
-  list.innerHTML = heutigeAufgaben.map(a => {
+  const zeile = a => {
     const istUeberfaellig = a.date && a.date < todayStrForDisplay;
     const ueberfaelligHint = istUeberfaellig
       ? `<div class="aufgabe-ueberfaellig">seit ${new Date(a.date).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}</div>`
@@ -3285,7 +3321,11 @@ function renderAufgaben() {
         ${a.duration ? `<div class="aufgabe-dur">${fmt(a.duration)}</div>` : ''}
       </div>
     </li>`;
-  }).join('');
+  };
+  list.innerHTML = syncHinweis
+    + (heutigeAufgaben.length ? heutigeAufgaben.map(zeile).join('') : '<li class="empty-state">Heute nichts fällig 🎉</li>')
+    + (ohneDatum.length ? `<li class="aufgaben-abschnitt">Ohne Datum (${ohneDatum.length})</li>` + ohneDatum.map(zeile).join('') : '');
+  bindeAufgabenSyncBtn(list);
 
   list.querySelectorAll('.aufgabe-check:not(.virtuell)').forEach(el => {
     el.addEventListener('click', () => {
@@ -6017,8 +6057,17 @@ function init() {
       clearInterval(waitForGoogle);
       initGoogleAuth();
       initZusatzTokenClient();
+      syncGoogleTermineUndAufgaben();
     }
   }, 200);
+
+  // Beim Zurückkehren in die App (z.B. aus dem Hintergrund) neu holen,
+  // wenn der letzte Abgleich länger als 10 Minuten her ist.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    const zuletzt = LS.get('ff_google_sync_zeit', 0);
+    if (Date.now() - zuletzt > 10 * 60 * 1000) syncGoogleTermineUndAufgaben();
+  });
 
   // Reihenfolge wichtig: ERST Vorrat aus Sheets laden, DANN Trello syncen --
   // sonst wird die Einkaufsliste gegen einen veralteten Vorrat abgeglichen.
@@ -6028,11 +6077,29 @@ function init() {
     refreshAllViews();
   })();
 
-  if (isGoogleConnected()) {
-    Promise.all([syncGoogleCalendar(), syncGoogleTasks()])
-      .then(() => { refreshAllViews(); });
-  }
 }
+
+// Holt Termine + Aufgaben von Google. Ist die Anmeldung abgelaufen (gilt nur
+// ~1 Stunde), wird sie zuerst still erneuert. Klappt das nicht (z.B. weil der
+// Browser das ohne Antippen blockiert), zeigt die Aufgaben-Kachel einen
+// Knopf zum Aktualisieren -- statt still mit alten Daten weiterzumachen.
+let _googleSyncLaeuft = null;
+function syncGoogleTermineUndAufgaben() {
+  if (_googleSyncLaeuft) return _googleSyncLaeuft;
+  if (!LS.get('ff_google_token', null)) return Promise.resolve(false); // nie verbunden
+  _googleSyncLaeuft = (async () => {
+    const ok = await stelleGoogleTokenSicher();
+    _googleAnmeldungAbgelaufen = !ok;
+    if (ok) {
+      await Promise.all([syncGoogleCalendar(), syncGoogleTasks()]);
+      LS.set('ff_google_sync_zeit', Date.now());
+    }
+    refreshAllViews();
+    return ok;
+  })().finally(() => { _googleSyncLaeuft = null; });
+  return _googleSyncLaeuft;
+}
+let _googleAnmeldungAbgelaufen = false;
 
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
