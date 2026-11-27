@@ -385,6 +385,17 @@ button { cursor: pointer; border: none; background: none; font: inherit; }
   color: var(--muted);
   margin-top: 1px;
 }
+.aufgaben-schnell { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 12px; }
+.aufgaben-schnell-btn {
+  flex: 1 1 0; min-width: 0; padding: 8px 4px; border-radius: 12px; cursor: pointer;
+  border: 1px solid rgba(28,43,30,.15); background: rgba(28,43,30,.05); color: var(--ink);
+  font-size: 0.78rem; font-weight: 600; line-height: 1.2;
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  hyphens: manual;
+}
+.aufgaben-schnell-btn .schnell-icon { font-size: 1.35rem; line-height: 1; }
+.aufgaben-schnell-btn:active { transform: translateY(1px); background: rgba(28,43,30,.12); }
+.aufgaben-schnell-btn:disabled { opacity: .5; }
 .aufgaben-abschnitt {
   list-style: none; margin-top: 6px; padding-top: 8px;
   border-top: 1px solid rgba(0,0,0,.08);
@@ -1503,6 +1514,23 @@ select.modal-input { background: #fff; }
   width: 28px; height: 28px; border-radius: 50%;
   background: var(--cream); color: var(--muted); font-size: 0.8rem;
 }
+.vorrat-filter { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.vorrat-filter-chip {
+  border: 1px solid var(--line, rgba(0,0,0,.12)); background: var(--card, #fff); color: var(--ink);
+  border-radius: 999px; padding: 6px 12px; font-size: 0.82rem; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.vorrat-filter-chip.aktiv { background: #1C2B1E; color: #fff; border-color: #1C2B1E; }
+.vorrat-filter-zahl {
+  background: var(--status-mid, #E08A00); color: #fff; border-radius: 999px;
+  font-size: 0.72rem; font-weight: 700; padding: 1px 7px;
+}
+.hinweis-link { cursor: pointer; }
+.hinweis-link:active { opacity: .6; }
+.hinweis-pfeil { margin-left: auto; opacity: .45; font-size: 1.1rem; }
+.hinweis-alle { font-weight: 600; color: var(--muted); }
+@keyframes vorratBlink { 0%,100% { box-shadow: none; } 30%,70% { box-shadow: 0 0 0 3px #E08A00; } }
+.vorrat-item-blink { animation: vorratBlink 1.6s ease 1; }
 .suche-info { font-size: 0.75rem; color: var(--muted); margin: -4px 0 10px 6px; }
 
 /* Vorschlags-Chips in Masken */
@@ -1542,6 +1570,14 @@ select.modal-input { background: #fff; }
 }
 .wartung-historie li:last-child { border-bottom: none; }
 .wartung-abstand { color: var(--muted); font-size: 0.72rem; }
+.wm-intervall-row { display: flex; gap: 8px; }
+.wm-intervall-row #wmIntervall { flex: 1 1 auto; }
+.wm-intervall-row #wmEinheit { flex: 0 0 110px; }
+.wm-zaehl-hinweis { font-size: 0.78rem; color: var(--muted); margin: -4px 0 10px; line-height: 1.35; }
+.wartung-zaehler { height: 6px; border-radius: 3px; background: rgba(0,0,0,.08); overflow: hidden; margin: 6px 0 2px; }
+.wartung-zaehler-fuell { height: 100%; background: var(--green, #4C8A5A); border-radius: 3px; transition: width .3s; }
+.wartung-zaehler-fuell.bald { background: var(--status-mid, #E08A00); }
+.wartung-zaehler-fuell.voll { background: #C0392B; }
 .wartung-meta { font-size: 0.78rem; color: var(--muted); margin-top: -2px; }
 .wartung-erledigt-btn {
   margin-top: 10px; width: 100%; padding: 10px;
@@ -1675,6 +1711,11 @@ select.modal-input { background: #fff; }
       <!-- Kachel 4: Aufgaben -->
       <div class="card card-aufgaben">
         <div class="card-label">Aufgaben</div>
+        <div class="aufgaben-schnell" id="aufgabenSchnell">
+          <button type="button" class="aufgaben-schnell-btn" data-titel="Wäsche waschen"><span class="schnell-icon">🧺</span>Wasch&shy;maschine</button>
+          <button type="button" class="aufgaben-schnell-btn" data-titel="Geschirrspüler ausräumen"><span class="schnell-icon">🍽️</span>Geschirr&shy;spüler</button>
+          <button type="button" class="aufgaben-schnell-btn" data-titel="Staubsaugen"><span class="schnell-icon">🧹</span>Staub&shy;sauger</button>
+        </div>
         <ul class="aufgaben-list" id="aufgabenList">
           <!-- dynamisch befüllt -->
         </ul>
@@ -1881,6 +1922,7 @@ select.modal-input { background: #fff; }
         <input type="search" id="vorratSuche" class="suche-input" placeholder="🔍 Artikel, Lagerort, Fach oder Kategorie…" autocomplete="off" />
         <button type="button" class="suche-leeren" id="vorratSucheLeeren" style="display:none;" aria-label="Suche leeren">✕</button>
       </div>
+      <div id="vorratFilter" class="vorrat-filter"></div>
       <div id="vorratSucheInfo" class="suche-info" style="display:none;"></div>
       <div id="vorratListe"></div>
     </section>
@@ -2010,9 +2052,16 @@ select.modal-input { background: #fff; }
         <label class="modal-label">Aufgabe</label>
         <input class="modal-input" id="wmAufgabe" autocomplete="off" placeholder="z.B. Entkalken" />
         <div class="vorschlag-chips" id="wmAufgabeChips"></div>
-        <label class="modal-label">Intervall in Tagen (leer = fester Termin)</label>
-        <input class="modal-input" id="wmIntervall" type="number" step="1" min="1" placeholder="z.B. 90" />
-        <label class="modal-label">Zuletzt erledigt</label>
+        <label class="modal-label">Intervall (leer = fester Termin)</label>
+        <div class="wm-intervall-row">
+          <input class="modal-input" id="wmIntervall" type="number" step="1" min="1" placeholder="z.B. 90" />
+          <select class="modal-input" id="wmEinheit">
+            <option value="tage">Tage</option>
+            <option value="laeufe">Läufe</option>
+          </select>
+        </div>
+        <div class="wm-zaehl-hinweis" id="wmZaehlHinweis" style="display:none;"></div>
+        <label class="modal-label" id="wmZuletztLabel">Zuletzt erledigt</label>
         <input class="modal-input" id="wmZuletzt" type="date" />
         <div id="wmNaechsteWrap">
           <label class="modal-label">Nächste Fälligkeit (nur ohne Intervall)</label>
@@ -3232,6 +3281,67 @@ function getFolgeaufgabenFuerHeute() {
   return folgeaufgaben;
 }
 
+// ── SCHNELL-AUFGABEN (Waschmaschine, Geschirrspüler) ───────────
+// Legt mit einem Tipp eine Aufgabe für HEUTE an -- in Google Tasks
+// (Standardliste), damit sie wie gewohnt im Google Kalender erscheint.
+// Ohne Google-Verbindung wird sie nur in der App angelegt.
+async function legeSchnellAufgabeAn(titel, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const heute = today();
+    let neu = null;
+
+    const ok = await stelleGoogleTokenSicher();
+    if (ok) {
+      try {
+        const res = await fetch('https://tasks.googleapis.com/tasks/v1/lists/@default/tasks', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${googleAccessToken.token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ title: titel, due: heute + 'T00:00:00.000Z' }),
+        });
+        if (!res.ok) throw new Error('Tasks API POST: ' + res.status);
+        const t = await res.json();
+        neu = {
+          id: 'g_' + t.id,
+          googleTaskId: t.id,
+          googleListId: '@default',
+          title: t.title || titel,
+          duration: 0,
+          done: false,
+          erledigtAm: null,
+          source: 'google',
+          date: heute,
+        };
+      } catch (err) {
+        console.error('Schnell-Aufgabe in Google anlegen fehlgeschlagen:', err);
+      }
+    }
+
+    if (!neu) {
+      neu = { id: 'schnell_' + uid(), title: titel, duration: 0, done: false, date: heute, source: 'manuell' };
+      showToast(`„${titel}" nur in der App angelegt – Google nicht erreichbar.`, 4000);
+    } else {
+      showToast(`„${titel}" für heute angelegt ✓`);
+    }
+
+    save('aufgaben', [...state.aufgaben, neu]);
+    aktualisiereMaterialEinkauf();
+    renderAufgaben();
+    renderPuffer();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function setupSchnellAufgaben() {
+  document.querySelectorAll('#aufgabenSchnell .aufgaben-schnell-btn').forEach(btn => {
+    btn.addEventListener('click', () => legeSchnellAufgabeAn(btn.dataset.titel, btn));
+  });
+}
+
 function bindeAufgabenSyncBtn(list) {
   const btn = list.querySelector('#aufgabenSyncBtn');
   if (!btn) return;
@@ -3262,10 +3372,11 @@ function renderAufgaben() {
 
   // Fällige/überfällige Wartungen als virtuelle Aufgaben einblenden
   getWartungMitStatus()
-    .filter(w => w.tageBis !== null && w.tageBis <= 0)
+    .filter(w => w.istFaellig)
     .forEach(w => heutigeAufgaben.push({
       id: 'wartung-' + w.id,
       title: `🔧 ${w.geraet}: ${w.aufgabe}`,
+      subtitle: w.laeufe !== undefined ? `${w.laeufe} Läufe seit der letzten Wartung` : '',
       duration: 0,
       done: false,
       virtuell: true,
@@ -3386,23 +3497,62 @@ function renderHinweise() {
   const vorratStatus = getVorratMitStatus();
 
   // Kritische/abgelaufene Vorräte automatisch als Hinweis einblenden
+  // Jeder Vorrat-Hinweis ist ein Link: öffnet den Vorrat mit Filter
+  // „Läuft ab" und springt zum betreffenden Artikel.
+  const link = (v, text) =>
+    `<li class="hinweis-item hinweis-link" data-vid="${escAttr(v.id)}" role="button" tabindex="0">${text}<span class="hinweis-pfeil">›</span></li>`;
+
   const vorratHinweise = vorratStatus
     .filter(v => !v.istRest && (v.istKritisch || v.istAbgelaufen))
-    .map(v => v.istAbgelaufen
+    .map(v => link(v, v.istAbgelaufen
       ? `📦 ${v.title} – MHD abgelaufen`
       : `📦 ${v.title} – noch ${v.tageBisMHD} Tag${v.tageBisMHD === 1 ? '' : 'e'} haltbar`
-    );
+    ));
 
   // Reste, die bald aufgegessen werden müssen
   const resteHinweise = vorratStatus
     .filter(v => v.istRest && v.resteMussWeg)
-    .map(v => `🍽️ ${v.title} – muss aufgegessen werden (seit ${v.tageAlt} Tag${v.tageAlt === 1 ? '' : 'en'})`);
+    .map(v => link(v, `🍽️ ${v.title} – muss aufgegessen werden (seit ${v.tageAlt} Tag${v.tageAlt === 1 ? '' : 'en'})`));
 
-  const alle = [...resteHinweise, ...vorratHinweise, ...manuelleHinweise];
+  const alle = [
+    ...resteHinweise,
+    ...vorratHinweise,
+    ...manuelleHinweise.map(text => `<li class="hinweis-item">${text}</li>`),
+  ];
+  const anzahlAblauf = resteHinweise.length + vorratHinweise.length;
 
   list.innerHTML = alle.length
-    ? alle.map(text => `<li class="hinweis-item">${text}</li>`).join('')
+    ? alle.join('') + (anzahlAblauf > 1
+        ? `<li class="hinweis-item hinweis-link hinweis-alle" data-vid="" role="button" tabindex="0">Alle ${anzahlAblauf} im Vorrat anzeigen<span class="hinweis-pfeil">›</span></li>`
+        : '')
     : '<li class="empty-state">Keine Hinweise.</li>';
+
+  list.querySelectorAll('.hinweis-link').forEach(el => {
+    const oeffnen = () => oeffneVorratMitAblaufFilter(el.dataset.vid || null);
+    el.addEventListener('click', oeffnen);
+    el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); oeffnen(); } });
+  });
+}
+
+// Wechselt in den Vorrat, setzt den Filter „Läuft ab" und markiert
+// (falls angegeben) den Artikel kurz, damit man ihn sofort findet.
+function oeffneVorratMitAblaufFilter(vid) {
+  _vorratFilter = 'ablauf';
+  _vorratSuche = '';
+  const suche = document.getElementById('vorratSuche');
+  if (suche) suche.value = '';
+  const leeren = document.getElementById('vorratSucheLeeren');
+  if (leeren) leeren.style.display = 'none';
+  switchView('vorrat');
+  if (!vid) return;
+  requestAnimationFrame(() => {
+    const el = document.querySelector(`#vorratListe .vorrat-item[data-vid="${CSS.escape(vid)}"]`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.remove('vorrat-item-blink');
+    void el.offsetWidth;
+    el.classList.add('vorrat-item-blink');
+  });
 }
 
 function renderHome() {
@@ -3984,12 +4134,31 @@ function getVorratMitStatus() {
 
 // Suchbegriff (bleibt beim Wechsel der Ansicht erhalten, nicht dauerhaft gespeichert)
 let _vorratSuche = '';
+// Filter: 'alle' oder 'ablauf' (abgelaufen, läuft bald ab, Reste die weg müssen)
+let _vorratFilter = 'alle';
+function istAblaufRelevant(v) {
+  return v.istRest ? !!v.resteMussWeg : !!(v.istAbgelaufen || v.istKritisch);
+}
 
 // Vergleichsschlüssel für die Suche: klein, Umlaute vereinfacht ("Käse" ~ "kase")
 function suchKey(s) {
   return (s || '').toLowerCase()
     .replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/ß/g, 'ss')
     .trim();
+}
+
+// Filter-Chips über der Vorratsliste: „Alle" | „⏰ Läuft ab (n)"
+function renderVorratFilter(alleVorraete) {
+  const box = document.getElementById('vorratFilter');
+  if (!box) return;
+  const n = alleVorraete.filter(istAblaufRelevant).length;
+  box.innerHTML = `
+    <button type="button" class="vorrat-filter-chip${_vorratFilter === 'alle' ? ' aktiv' : ''}" data-filter="alle">Alle</button>
+    <button type="button" class="vorrat-filter-chip ablauf${_vorratFilter === 'ablauf' ? ' aktiv' : ''}" data-filter="ablauf">⏰ Abgelaufen / läuft ab${n ? ` <span class="vorrat-filter-zahl">${n}</span>` : ''}</button>`;
+  box.querySelectorAll('.vorrat-filter-chip').forEach(b => b.addEventListener('click', () => {
+    _vorratFilter = b.dataset.filter;
+    renderVorrat();
+  }));
 }
 
 // Treffer, wenn ALLE Suchwörter in Name, Lagerort oder Kategorie vorkommen
@@ -4014,14 +4183,23 @@ function renderVorrat() {
     return;
   }
 
-  const vorrat = _vorratSuche ? alleVorraete.filter(v => vorratPasstZurSuche(v, _vorratSuche)) : alleVorraete;
+  renderVorratFilter(alleVorraete);
+  let vorrat = _vorratFilter === 'ablauf' ? alleVorraete.filter(istAblaufRelevant) : alleVorraete;
+  if (_vorratSuche) vorrat = vorrat.filter(v => vorratPasstZurSuche(v, _vorratSuche));
+  // Im Ablauf-Filter: dringendste zuerst (abgelaufen → wenigste Tage)
+  if (_vorratFilter === 'ablauf') {
+    vorrat = [...vorrat].sort((a, b) => (a.tageBisMHD ?? 999) - (b.tageBisMHD ?? 999));
+  }
 
+  const gefiltert = !!_vorratSuche || _vorratFilter !== 'alle';
   if (info) {
-    info.style.display = _vorratSuche ? '' : 'none';
+    info.style.display = gefiltert ? '' : 'none';
     info.textContent = `${vorrat.length} von ${alleVorraete.length} Artikeln`;
   }
   if (!vorrat.length) {
-    wrap.innerHTML = `<div class="empty-state">Keine Treffer für „${escAttr(_vorratSuche)}".</div>`;
+    wrap.innerHTML = _vorratSuche
+      ? `<div class="empty-state">Keine Treffer für „${escAttr(_vorratSuche)}".</div>`
+      : '<div class="empty-state">Nichts abgelaufen und nichts läuft bald ab 👍</div>';
     return;
   }
 
@@ -4267,17 +4445,29 @@ function merkeWartungImKatalog(w) {
   const k = LS.get('ff_wartung_katalog', {});
   k[normKey(w.geraet) + '|' + normKey(w.aufgabe)] = {
     geraet: w.geraet.trim(), aufgabe: w.aufgabe.trim(),
-    intervall: w.intervall ?? null, notiz: w.notiz || '',
+    intervall: w.intervall ?? null, einheit: w.einheit || 'tage', notiz: w.notiz || '',
   };
   LS.set('ff_wartung_katalog', k);
 }
 
+const WARTUNG_STANDARD_VORSCHLAEGE = [
+  { geraet: 'Waschmaschine',   aufgabe: 'Trommelreinigung (Hygienespülgang)', intervall: 30, einheit: 'laeufe', notiz: '' },
+  { geraet: 'Waschmaschine',   aufgabe: 'Flusensieb reinigen',                 intervall: 20, einheit: 'laeufe', notiz: '' },
+  { geraet: 'Geschirrspüler',  aufgabe: 'Filter reinigen',                     intervall: 30, einheit: 'laeufe', notiz: '' },
+  { geraet: 'Geschirrspüler',  aufgabe: 'Maschinenreiniger',                   intervall: 60, einheit: 'laeufe', notiz: '' },
+  { geraet: 'Staubsauger',     aufgabe: 'Behälter leeren / Beutel wechseln',   intervall: 5,  einheit: 'laeufe', notiz: '' },
+  { geraet: 'Staubsauger',     aufgabe: 'Filter reinigen',                     intervall: 20, einheit: 'laeufe', notiz: '' },
+  { geraet: 'Staubsauger',     aufgabe: 'Bürste von Haaren befreien',          intervall: 10, einheit: 'laeufe', notiz: '' },
+];
+
 function getWartungKatalog() {
-  const k = { ...LS.get('ff_wartung_katalog', {}) };
+  const k = {};
+  WARTUNG_STANDARD_VORSCHLAEGE.forEach(v => { k[normKey(v.geraet) + '|' + normKey(v.aufgabe)] = v; });
+  Object.assign(k, LS.get('ff_wartung_katalog', {}));
   LS.get('ff_wartung', []).forEach(w => {
     const key = normKey(w.geraet) + '|' + normKey(w.aufgabe);
     if (w.geraet && w.aufgabe && !k[key]) {
-      k[key] = { geraet: w.geraet, aufgabe: w.aufgabe, intervall: w.intervall ?? null, notiz: w.notiz || '' };
+      k[key] = { geraet: w.geraet, aufgabe: w.aufgabe, intervall: w.intervall ?? null, einheit: w.einheit || 'tage', notiz: w.notiz || '' };
     }
   });
   return Object.values(k);
@@ -4621,9 +4811,46 @@ function setupVorratModal() {
 // ── WARTUNG ───────────────────────────────────────────────────
 const WARTUNG_VORLAUF_TAGE = 3; // ab so vielen Tagen vorher als "bald fällig" zeigen
 
+const WARTUNG_VORLAUF_LAEUFE = 3; // ab so vielen Läufen vorher als "bald fällig" zeigen
+
+// ── LAUF-ZÄHLER (Waschmaschine, Geschirrspüler …) ─────────────
+// Wartungen mit Intervall „alle X Läufe" zählen abgehakte Aufgaben, die zum
+// Gerät passen -- seit „zuletzt erledigt". Gezählt wird beim Abhaken, egal
+// ob die Aufgabe über den Knopf, in der App oder im Google Kalender entstand.
+// Der Zähler wird nicht gespeichert, sondern jedes Mal aus den erledigten
+// Aufgaben berechnet -> stimmt automatisch auf allen Geräten.
+const GERAET_ZAEHL_AUSLOESER = [
+  { geraet: ['waschmaschine', 'waschmasch'], titel: ['wäsche waschen', 'waschmaschine'] },
+  { geraet: ['geschirrspüler', 'spülmaschine', 'geschirrspuler', 'spulmaschine'], titel: ['geschirrspüler', 'spülmaschine'] },
+  { geraet: ['trockner'], titel: ['trockner'] },
+  { geraet: ['staubsauger', 'sauger', 'saugroboter'], titel: ['staubsaug', 'saugen'] },
+];
+function zaehlWoerterFuerGeraet(geraet) {
+  const g = normKey(geraet);
+  const treffer = GERAET_ZAEHL_AUSLOESER.find(z => z.geraet.some(k => g.includes(normKey(k))));
+  return treffer ? treffer.titel : (geraet ? [geraet] : []); // sonst: Gerätename im Titel
+}
+function aufgabeZaehltFuerGeraet(titel, geraet) {
+  const t = normKey(titel);
+  return zaehlWoerterFuerGeraet(geraet).some(w => t.includes(normKey(w)));
+}
+// Anzahl erledigter passender Aufgaben NACH dem Tag „zuletzt erledigt"
+function zaehleLaeufeSeit(geraet, seitDatum) {
+  const gesehen = new Set();
+  return state.aufgaben.filter(a => {
+    if (!a.done || !a.erledigtAm) return false;
+    if (seitDatum && a.erledigtAm <= seitDatum) return false;
+    if (!aufgabeZaehltFuerGeraet(a.title, geraet)) return false;
+    if (gesehen.has(a.id)) return false;
+    gesehen.add(a.id);
+    return true;
+  }).length;
+}
+
 // Nächste Fälligkeit: bei Intervall aus "zuletzt erledigt" + Intervall
 // berechnet, sonst das manuell gesetzte feste Datum.
 function berechneNaechsteFaelligkeit(w) {
+  if (w.einheit === 'laeufe') return null; // fällig nach Anzahl, nicht nach Datum
   if (w.intervall && w.zuletztErledigt) {
     const d = new Date(w.zuletztErledigt);
     d.setDate(d.getDate() + w.intervall);
@@ -4636,19 +4863,36 @@ function berechneNaechsteFaelligkeit(w) {
 function getWartungMitStatus() {
   const heute = new Date(today());
   return LS.get('ff_wartung', []).map(w => {
+    if (w.einheit === 'laeufe' && w.intervall) {
+      const laeufe = zaehleLaeufeSeit(w.geraet, w.zuletztErledigt);
+      const rest = w.intervall - laeufe; // 0 = jetzt fällig, <0 = drüber
+      return {
+        ...w,
+        naechsteFaelligkeit: null,
+        tageBis: null,
+        laeufe,
+        laeufeRest: rest,
+        istFaellig: rest <= 0,
+        istUeberfaellig: rest < 0,
+        istBaldFaellig: rest > 0 && rest <= WARTUNG_VORLAUF_LAEUFE,
+        sortWert: rest,
+      };
+    }
     const faellig = berechneNaechsteFaelligkeit(w);
     const tageBis = faellig ? Math.round((new Date(faellig) - heute) / 86400000) : null;
     return {
       ...w,
       naechsteFaelligkeit: faellig,
       tageBis,
+      istFaellig: tageBis !== null && tageBis <= 0,
       istUeberfaellig: tageBis !== null && tageBis < 0,
       istBaldFaellig: tageBis !== null && tageBis >= 0 && tageBis <= WARTUNG_VORLAUF_TAGE,
+      sortWert: tageBis,
     };
   }).sort((a, b) => {
-    if (a.tageBis === null) return 1;
-    if (b.tageBis === null) return -1;
-    return a.tageBis - b.tageBis;
+    if (a.sortWert === null) return 1;
+    if (b.sortWert === null) return -1;
+    return a.sortWert - b.sortWert;
   });
 }
 
@@ -4703,14 +4947,26 @@ function renderWartung() {
       <div class="vorrat-kat-header">${geraet}</div>
       ${nachGeraet[geraet].map(w => {
         let badge = '<span class="vorrat-mhd-badge">kein Termin</span>';
-        if (w.naechsteFaelligkeit) {
+        if (w.laeufe !== undefined) {
+          const r = w.laeufeRest;
+          if (r < 0) badge = `<span class="vorrat-mhd-badge abgelaufen">fällig – ${-r} Lauf${r === -1 ? '' : 'e'} drüber</span>`;
+          else if (r === 0) badge = `<span class="vorrat-mhd-badge abgelaufen">jetzt fällig</span>`;
+          else if (w.istBaldFaellig) badge = `<span class="vorrat-mhd-badge kritisch">noch ${r} Lauf${r === 1 ? '' : 'e'}</span>`;
+          else badge = `<span class="vorrat-mhd-badge">noch ${r} Läufe</span>`;
+        } else if (w.naechsteFaelligkeit) {
           const lbl = new Date(w.naechsteFaelligkeit).toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: 'numeric' });
           if (w.istUeberfaellig) badge = `<span class="vorrat-mhd-badge abgelaufen">überfällig seit ${-w.tageBis} Tag${w.tageBis === -1 ? '' : 'en'}</span>`;
           else if (w.istBaldFaellig) badge = `<span class="vorrat-mhd-badge kritisch">${w.tageBis === 0 ? 'heute fällig' : `in ${w.tageBis} Tag${w.tageBis === 1 ? '' : 'en'}`}</span>`;
           else badge = `<span class="vorrat-mhd-badge">fällig ${lbl}</span>`;
         }
-        const klasse = w.istUeberfaellig ? 'vorrat-item-abgelaufen' : (w.istBaldFaellig ? 'vorrat-item-warnung' : '');
-        const intervallTxt = w.intervall ? `alle ${w.intervall} Tage` : 'fester Termin';
+        const klasse = (w.istUeberfaellig || (w.laeufe !== undefined && w.istFaellig)) ? 'vorrat-item-abgelaufen' : (w.istBaldFaellig ? 'vorrat-item-warnung' : '');
+        // Fortschrittsbalken für Lauf-Zähler
+        const balken = w.laeufe !== undefined
+          ? `<div class="wartung-zaehler"><div class="wartung-zaehler-fuell${w.istFaellig ? ' voll' : (w.istBaldFaellig ? ' bald' : '')}" style="width:${Math.min(100, Math.round(w.laeufe / w.intervall * 100))}%"></div></div>`
+          : '';
+        const intervallTxt = w.laeufe !== undefined
+          ? `alle ${w.intervall} Läufe · ${w.laeufe} seit letzter Wartung`
+          : (w.intervall ? `alle ${w.intervall} Tage` : 'fester Termin');
         const zuletztTxt = w.zuletztErledigt
           ? `zuletzt ${new Date(w.zuletztErledigt).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}`
           : 'noch nie erledigt';
@@ -4739,6 +4995,7 @@ function renderWartung() {
               </span>
             </div>
             <div class="wartung-meta">${intervallTxt} · ${zuletztTxt}${w.notiz ? ' · ' + w.notiz : ''}</div>
+            ${balken}
             ${histHtml}
             <button class="wartung-erledigt-btn" data-wid="${w.id}">✓ Heute erledigt</button>
           </div>`;
@@ -4779,6 +5036,7 @@ function openWartungModal(id) {
   document.getElementById('wmGeraet').value    = w?.geraet ?? (_wartungFilter && _wartungFilter !== 'Ohne Gerät' ? _wartungFilter : '');
   document.getElementById('wmAufgabe').value   = w?.aufgabe ?? '';
   document.getElementById('wmIntervall').value = w?.intervall ?? '';
+  document.getElementById('wmEinheit').value   = w?.einheit === 'laeufe' ? 'laeufe' : 'tage';
   document.getElementById('wmZuletzt').value   = w?.zuletztErledigt || '';
   document.getElementById('wmNaechste').value  = w?.naechsteFaelligkeit || '';
   document.getElementById('wmNotiz').value     = w?.notiz ?? '';
@@ -4852,7 +5110,10 @@ function fuelleWartungAusKatalog() {
   if (!treffer) return;
   const iv = document.getElementById('wmIntervall');
   const no = document.getElementById('wmNotiz');
-  if (!iv.value && treffer.intervall) iv.value = treffer.intervall;
+  if (!iv.value && treffer.intervall) {
+    iv.value = treffer.intervall;
+    document.getElementById('wmEinheit').value = treffer.einheit === 'laeufe' ? 'laeufe' : 'tage';
+  }
   if (!no.value && treffer.notiz) no.value = treffer.notiz;
   aktualisiereNaechsteFeld();
 }
@@ -4861,13 +5122,33 @@ function fuelleWartungAusKatalog() {
 function aktualisiereNaechsteFeld() {
   const hatIntervall = document.getElementById('wmIntervall').value.trim() !== '';
   document.getElementById('wmNaechsteWrap').style.display = hatIntervall ? 'none' : '';
+  // Bei „Läufe": zeigen, welche Aufgaben gezählt werden
+  const laeufe = hatIntervall && document.getElementById('wmEinheit').value === 'laeufe';
+  const hinweis = document.getElementById('wmZaehlHinweis');
+  const geraet = document.getElementById('wmGeraet').value.trim();
+  hinweis.style.display = laeufe ? '' : 'none';
+  if (laeufe) {
+    const woerter = zaehlWoerterFuerGeraet(geraet);
+    hinweis.innerHTML = woerter.length
+      ? `Gezählt wird jede abgehakte Aufgabe mit „${woerter.map(escAttr).join('" oder „')}" im Titel – seit „Zuletzt erledigt".`
+      : 'Bitte zuerst das Gerät eintragen.';
+  }
+  document.getElementById('wmZuletztLabel').textContent = laeufe
+    ? 'Zuletzt erledigt (ab hier wird gezählt)' : 'Zuletzt erledigt';
 }
 
 function setupWartungModal() {
   const close = () => document.getElementById('wartungModal').classList.remove('open');
   document.getElementById('wmAbbrechen').addEventListener('click', close);
   document.getElementById('wmIntervall').addEventListener('input', aktualisiereNaechsteFeld);
-  document.getElementById('wmGeraet').addEventListener('input', () => { renderWartungChips(); fuelleWartungAusKatalog(); });
+  document.getElementById('wmEinheit').addEventListener('change', () => {
+    // Neue Lauf-Wartung ohne Datum: ab heute zählen statt alle alten Läufe
+    if (document.getElementById('wmEinheit').value === 'laeufe' && !document.getElementById('wmZuletzt').value) {
+      document.getElementById('wmZuletzt').value = today();
+    }
+    aktualisiereNaechsteFeld();
+  });
+  document.getElementById('wmGeraet').addEventListener('input', () => { renderWartungChips(); fuelleWartungAusKatalog(); aktualisiereNaechsteFeld(); });
   document.getElementById('wmAufgabe').addEventListener('input', () => { renderWartungChips(); fuelleWartungAusKatalog(); });
 
   document.getElementById('wmSpeichern').addEventListener('click', () => {
@@ -4877,10 +5158,14 @@ function setupWartungModal() {
     const intervallRaw = document.getElementById('wmIntervall').value.trim();
     const intervall = intervallRaw ? parseInt(intervallRaw, 10) : null;
 
+    const einheit = intervall ? document.getElementById('wmEinheit').value : 'tage';
+    let zuletzt = document.getElementById('wmZuletzt').value || null;
+    // Lauf-Zähler ohne Startdatum würde ALLE früheren Läufe mitzählen -> ab heute
+    if (einheit === 'laeufe' && !zuletzt) zuletzt = today();
     const eintrag = {
       id: _wartungEditId || ('wt_' + uid()),
-      geraet, aufgabe, intervall,
-      zuletztErledigt: document.getElementById('wmZuletzt').value || null,
+      geraet, aufgabe, intervall, einheit,
+      zuletztErledigt: zuletzt,
       naechsteFaelligkeit: intervall ? null : (document.getElementById('wmNaechste').value || null),
       notiz: document.getElementById('wmNotiz').value.trim(),
     };
@@ -4888,7 +5173,7 @@ function setupWartungModal() {
     const bisher = _wartungEditId ? (LS.get('ff_wartung', []).find(x => x.id === _wartungEditId)?.historie || []) : [];
     eintrag.historie = sortiereHistorie([...(eintrag.zuletztErledigt ? [eintrag.zuletztErledigt] : []), ...bisher]);
     // Bei Intervall die berechnete Fälligkeit mitspeichern (steht so auch im Sheet)
-    if (intervall) eintrag.naechsteFaelligkeit = berechneNaechsteFaelligkeit(eintrag);
+    if (intervall && einheit !== 'laeufe') eintrag.naechsteFaelligkeit = berechneNaechsteFaelligkeit(eintrag);
 
     const liste = LS.get('ff_wartung', []);
     LS.set('ff_wartung', _wartungEditId ? liste.map(x => x.id === _wartungEditId ? eintrag : x) : [...liste, eintrag]);
@@ -6050,6 +6335,7 @@ function init() {
   setupLagerortPaare();
   setupVorschlagModal();
   setupGerichtAuswahlModal();
+  setupSchnellAufgaben();
   registerServiceWorker();
 
   const waitForGoogle = setInterval(() => {
@@ -6834,13 +7120,13 @@ function vorratItemZuZeile(v) {
     v.id, v.title, v.menge ?? '', v.einheit ?? '', v.kategorie ?? '',
     datumZuSheet(v.mhd), v.lagerort ?? '', v.einzelmenge ?? '', v.anzahl ?? '',
     v.istRest ? 'TRUE' : 'FALSE', datumZuSheet(v.angelegtAm),
-    new Date().toISOString(),
+    (istBrotEintrag(v) && v.zuletztGeaendert) ? v.zuletztGeaendert : new Date().toISOString(),
     v.notiz ?? '',
     v.erstelltAm ?? '',
   ];
 }
 function zeileZuVorratItem(zeile) {
-  const [id, artikel, menge, einheit, kategorie, ablauf, lagerort, einzelmenge, anzahl, istRest, angelegtAm, , notiz, erstelltAm] = zeile;
+  const [id, artikel, menge, einheit, kategorie, ablauf, lagerort, einzelmenge, anzahl, istRest, angelegtAm, zuletztGeaendert, notiz, erstelltAm] = zeile;
   if (!artikel) return null; // leere Zeile überspringen
   return {
     id: id || ('vr_' + uid()),
@@ -6856,6 +7142,7 @@ function zeileZuVorratItem(zeile) {
     angelegtAm: datumVonSheet(angelegtAm),
     notiz: notiz ? String(notiz).trim() : '',
     erstelltAm: erstelltAm ? String(erstelltAm).trim() : null,
+    zuletztGeaendert: zuletztGeaendert ? String(zuletztGeaendert).trim() : null,
   };
 }
 
@@ -6884,6 +7171,8 @@ function upsertBrotInVorrat() {
       anzahl: null,
       istRest: false,
       angelegtAm: b.letztGebacken,
+      // Echter Änderungszeitpunkt -> beim Laden gewinnt der neuere Stand
+      zuletztGeaendert: b.geaendertAm ? new Date(b.geaendertAm).toISOString() : null,
     });
   }
   LS.set('ff_vorrat', ohneBrot);
@@ -6892,7 +7181,11 @@ function upsertBrotInVorrat() {
 // Zentrale Stelle für jede Brotvorrat-Änderung: lokal speichern, in die
 // Vorrat-Daten spiegeln und (optional) sofort ins Sheet schreiben.
 function setzeBrotvorrat(neu, { schreiben = true } = {}) {
-  save('brotvorrat', neu);
+  // Jede Änderung bekommt einen Zeitstempel. Beim Laden aus dem Sheet
+  // gewinnt nur ein NEUERER Stand -- sonst konnte ein älterer Sheet-Stand
+  // (z.B. von einem anderen Gerät oder ein Ladevorgang, der vor dem Backen
+  // gestartet war) frisch gebackenes Brot wieder überschreiben.
+  save('brotvorrat', { ...neu, geaendertAm: Date.now() });
   upsertBrotInVorrat();
   if (schreiben) schreibeVorratZuSheets();
 }
@@ -6972,18 +7265,26 @@ async function ladeVorratVonSheets() {
     if (rows === null) return;
     const datenZeilen = rows.slice(1); // erste Zeile ist die Kopfzeile
     const vorrat = datenZeilen.map(zeileZuVorratItem).filter(Boolean);
+    // Brot: der NEUERE Stand gewinnt (Zeitstempel), egal ob lokal oder Sheet.
+    // Vor dem evtl. Hochladen anwenden, damit kein Gerät mit altem Stand
+    // frisch gebackenes Brot im Sheet überschreibt.
+    const brot = vorrat.find(istBrotEintrag);
+    const sheetStempel = brot?.zuletztGeaendert ? (Date.parse(brot.zuletztGeaendert) || 0) : 0;
+    const lokalStempel = state.brotvorrat.geaendertAm || 0;
+    const sheetBrotNeuer = !!brot && sheetStempel >= lokalStempel;
+    if (sheetBrotNeuer) {
+      save('brotvorrat', { bestand: brot.menge, letztGebacken: brot.angelegtAm, geaendertAm: sheetStempel });
+      upsertBrotInVorrat();
+    }
+
     const lokal = LS.get('ff_vorrat', []);
     if (!(await darfSheetStandUebernehmen('vorrat', vorrat.length, lokal.length, schreibeVorratZuSheets))) return;
     LS.set('ff_vorrat', vorrat);
     merkeSheetsFehler('vorrat', null);
     vorrat.forEach(merkeVorratImKatalog);
 
-    const brot = vorrat.find(istBrotEintrag);
-    if (brot) {
-      // Sheet ist führend für den Brotbestand (auch für andere Nutzer)
-      save('brotvorrat', { bestand: brot.menge, letztGebacken: brot.angelegtAm });
-    } else if (state.brotvorrat.bestand !== null) {
-      // Migration: bisher nur lokal gespeicherten Brotvorrat einmalig ins Sheet
+    if (!sheetBrotNeuer && state.brotvorrat.bestand !== null) {
+      // Lokaler Brotstand ist neuer (oder fehlt im Sheet) -> behalten und hochladen
       upsertBrotInVorrat();
       schreibeVorratZuSheets();
     }
@@ -7002,7 +7303,8 @@ async function schreibeVorratZuSheets() {
 // ── WARTUNG ↔ SHEETS ───────────────────────────────────────────
 function wartungItemZuZeile(w) {
   return [
-    w.id, w.geraet, w.aufgabe, w.intervall ?? '',
+    w.id, w.geraet, w.aufgabe,
+    w.intervall ? (w.einheit === 'laeufe' ? `${w.intervall} Läufe` : w.intervall) : '',
     datumZuSheet(w.zuletztErledigt), datumZuSheet(w.naechsteFaelligkeit),
     w.notiz ?? '', new Date().toISOString(),
     // Historie als "TT.MM.JJJJ, TT.MM.JJJJ, ..." (neueste zuerst)
@@ -7020,7 +7322,8 @@ function zeileZuWartungItem(zeile) {
     id: id || ('wt_' + uid()),
     geraet: geraet || '',
     aufgabe: aufgabe || '',
-    intervall: intervall !== '' && intervall != null ? parseInt(intervall, 10) : null,
+    intervall: intervall !== '' && intervall != null ? (parseInt(intervall, 10) || null) : null,
+    einheit: /l(ä|ae|a)uf|x\s*$/i.test(String(intervall || '')) ? 'laeufe' : 'tage',
     zuletztErledigt,
     naechsteFaelligkeit: datumVonSheet(naechste),
     notiz: notiz || '',
@@ -7345,7 +7648,7 @@ function verbraucheAusVorrat(titel, menge, einheit) {
     // "letztGebacken" auf heute setzen, damit die rückwirkende Prognose-
     // Berechnung ab jetzt von diesem neuen, bereits reduzierten Bestand
     // ausgeht statt den Verbrauch doppelt (Prognose + manueller Abzug) zu zählen.
-    setzeBrotvorrat({ bestand: neuerBestand, letztGebacken: today() }, { schreiben: false });
+    setzeBrotvorrat({ bestand: neuerBestand, letztGebacken: today() });
     return;
   }
 
