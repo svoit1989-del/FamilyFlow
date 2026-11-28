@@ -373,6 +373,15 @@ button { cursor: pointer; border: none; background: none; font: inherit; }
   border-color: var(--status-mid);
   background: rgba(200,125,42,0.12);
 }
+/* Auch abgehakte Folge-/Wartungsaufgaben bekommen den grünen Haken */
+.aufgabe-check.virtuell.done {
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+}
+.aufgaben-erledigt-toggle { cursor: pointer; user-select: none; }
+.aufgaben-erledigt-toggle .pfeil { display: inline-block; transition: transform .2s; margin-left: 4px; }
+.aufgaben-erledigt-toggle.offen .pfeil { transform: rotate(90deg); }
 .aufgabe-body { flex: 1; }
 .aufgabe-title {
   font-size: 0.95rem;
@@ -1578,6 +1587,13 @@ select.modal-input { background: #fff; }
 .wartung-zaehler-fuell { height: 100%; background: var(--green, #4C8A5A); border-radius: 3px; transition: width .3s; }
 .wartung-zaehler-fuell.bald { background: var(--status-mid, #E08A00); }
 .wartung-zaehler-fuell.voll { background: #C0392B; }
+.wartung-stats {
+  font-size: 0.76rem; color: var(--muted); line-height: 1.45;
+  margin: 6px 0 4px; padding: 6px 8px; border-radius: 8px; background: rgba(28,43,30,.04);
+}
+.wartung-stats > div { display: grid; grid-template-columns: 92px 1fr; gap: 6px; }
+.wartung-stats > div + div { margin-top: 3px; }
+.wartung-stats-label { font-weight: 600; color: var(--ink); white-space: nowrap; }
 .wartung-meta { font-size: 0.78rem; color: var(--muted); margin-top: -2px; }
 .wartung-erledigt-btn {
   margin-top: 10px; width: 100%; padding: 10px;
@@ -3355,6 +3371,7 @@ function bindeAufgabenSyncBtn(list) {
   });
 }
 
+let _aufgabenErledigtOffen = false;
 function renderAufgaben() {
   const list = document.getElementById('aufgabenList');
   const todayStr = today();
@@ -3433,10 +3450,22 @@ function renderAufgaben() {
       </div>
     </li>`;
   };
+  // Erledigte verschwinden aus der Liste und landen eingeklappt unter
+  // „Erledigt heute" -- dort kann man sie bei Bedarf wieder aufhaken.
+  const offen = heutigeAufgaben.filter(a => !a.done);
+  const erledigt = heutigeAufgaben.filter(a => a.done);
   list.innerHTML = syncHinweis
-    + (heutigeAufgaben.length ? heutigeAufgaben.map(zeile).join('') : '<li class="empty-state">Heute nichts fällig 🎉</li>')
-    + (ohneDatum.length ? `<li class="aufgaben-abschnitt">Ohne Datum (${ohneDatum.length})</li>` + ohneDatum.map(zeile).join('') : '');
+    + (offen.length ? offen.map(zeile).join('') : '<li class="empty-state">Alles erledigt 🎉</li>')
+    + (ohneDatum.length ? `<li class="aufgaben-abschnitt">Ohne Datum (${ohneDatum.length})</li>` + ohneDatum.map(zeile).join('') : '')
+    + (erledigt.length
+        ? `<li class="aufgaben-abschnitt aufgaben-erledigt-toggle${_aufgabenErledigtOffen ? ' offen' : ''}" id="aufgabenErledigtToggle">✓ Erledigt heute (${erledigt.length})<span class="pfeil">›</span></li>`
+          + (_aufgabenErledigtOffen ? erledigt.map(zeile).join('') : '')
+        : '');
   bindeAufgabenSyncBtn(list);
+  document.getElementById('aufgabenErledigtToggle')?.addEventListener('click', () => {
+    _aufgabenErledigtOffen = !_aufgabenErledigtOffen;
+    renderAufgaben();
+  });
 
   list.querySelectorAll('.aufgabe-check:not(.virtuell)').forEach(el => {
     el.addEventListener('click', () => {
@@ -3484,7 +3513,8 @@ function renderAufgaben() {
     el.addEventListener('click', () => {
       const id = el.dataset.regelId;
       const erledigt = new Set(LS.get('ff_regel_erledigt', []));
-      erledigt.add(id);
+      // Umschalten: nochmal tippen hebt das Abhaken wieder auf
+      if (erledigt.has(id)) erledigt.delete(id); else erledigt.add(id);
       LS.set('ff_regel_erledigt', Array.from(erledigt));
       renderAufgaben();
     });
@@ -4847,6 +4877,45 @@ function zaehleLaeufeSeit(geraet, seitDatum) {
   }).length;
 }
 
+// ── ALLGEMEINE ZÄHLER JE EINTRAG ──────────────────────────────
+// Nutzung des Geräts (aus abgehakten Aufgaben) und die Wartung selbst
+// (aus dem Verlauf): wann zuletzt, wie oft insgesamt, Ø pro Woche seit Beginn.
+function statistikAusDaten(daten) {
+  const d = [...new Set(daten.filter(Boolean))].sort();
+  if (!d.length) return null;
+  const erstes = d[0];
+  const letztes = d[d.length - 1];
+  // Anzahl zählt jedes Ereignis (auch mehrere am selben Tag)
+  const anzahl = daten.filter(Boolean).length;
+  const tage = Math.max(1, Math.round((new Date(today()) - new Date(erstes)) / 86400000) + 1);
+  const wochen = Math.max(1, tage / 7); // Minimum 1 Woche, sonst springt der Schnitt am Anfang hoch
+  return { anzahl, erstes, letztes, proWoche: anzahl / wochen, tageSeitLetztem: Math.round((new Date(today()) - new Date(letztes)) / 86400000) };
+}
+function geraeteNutzung(geraet) {
+  const gesehen = new Set();
+  const daten = [];
+  state.aufgaben.forEach(a => {
+    if (!a.done || !a.erledigtAm || gesehen.has(a.id)) return;
+    if (!aufgabeZaehltFuerGeraet(a.title, geraet)) return;
+    gesehen.add(a.id);
+    daten.push(a.erledigtAm);
+  });
+  return statistikAusDaten(daten);
+}
+function wartungsStatistik(w) {
+  const daten = [...(w.historie || [])];
+  if (w.zuletztErledigt && !daten.includes(w.zuletztErledigt)) daten.push(w.zuletztErledigt);
+  return statistikAusDaten(daten);
+}
+function formatStatistik(s) {
+  if (!s) return 'noch keine Daten';
+  const datum = new Date(s.letztes).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' });
+  const vor = s.tageSeitLetztem === 0 ? 'heute' : (s.tageSeitLetztem === 1 ? 'gestern' : `${datum} (vor ${s.tageSeitLetztem} T.)`);
+  const pw = s.proWoche.toLocaleString('de-DE', { maximumFractionDigits: 1 });
+  const selten = s.proWoche < 0.5 && s.anzahl > 1 ? ` ≈ alle ${Math.round(7 / s.proWoche)} Tage` : '';
+  return `zuletzt ${vor} · ${s.anzahl}× gesamt · Ø ${pw}× / Woche${selten}`;
+}
+
 // Nächste Fälligkeit: bei Intervall aus "zuletzt erledigt" + Intervall
 // berechnet, sonst das manuell gesetzte feste Datum.
 function berechneNaechsteFaelligkeit(w) {
@@ -4996,6 +5065,10 @@ function renderWartung() {
             </div>
             <div class="wartung-meta">${intervallTxt} · ${zuletztTxt}${w.notiz ? ' · ' + w.notiz : ''}</div>
             ${balken}
+            <div class="wartung-stats">
+              <div><span class="wartung-stats-label">🔁 Nutzung</span><span>${formatStatistik(geraeteNutzung(w.geraet))}</span></div>
+              <div><span class="wartung-stats-label">🔧 Wartung</span><span>${formatStatistik(wartungsStatistik(w))}</span></div>
+            </div>
             ${histHtml}
             <button class="wartung-erledigt-btn" data-wid="${w.id}">✓ Heute erledigt</button>
           </div>`;
