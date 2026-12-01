@@ -1129,6 +1129,23 @@ button { cursor: pointer; border: none; background: none; font: inherit; }
   padding: 8px 10px;
 }
 .sheets-fehler div + div { margin-top: 4px; }
+/* ===== SYNC & FEHLERLOG ===== */
+.sync-zeile { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; font-size: 0.85rem; border-bottom: 1px solid var(--cream-dim); }
+.sync-name { font-weight: 700; color: var(--ink); }
+.sync-wert { font-weight: 700; text-align: right; }
+.sync-wert.ok { color: var(--status-ok); }
+.sync-wert.offen, .sync-wert.laeuft { color: var(--status-mid); }
+.sync-wert.fehler { color: var(--status-red); }
+.sync-aktionen { margin: 12px 0; }
+.sync-log { max-height: 260px; overflow-y: auto; border-radius: var(--radius-sm); background: var(--cream); padding: 4px 10px; }
+.sync-log-eintrag { display: flex; gap: 8px; padding: 6px 0; font-size: 0.75rem; line-height: 1.4; border-bottom: 1px solid var(--cream-dim); }
+.sync-log-eintrag:last-child { border-bottom: none; }
+.sync-log-eintrag.fehler .sync-log-text { color: var(--status-red); }
+.sync-log-eintrag.konflikt .sync-log-text { color: var(--status-mid); }
+.sync-log-zeit { flex-shrink: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sync-log-text { min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
+.sync-leer { font-size: 0.8rem; color: var(--muted); padding: 6px 0; }
+.sync-version { margin-top: 8px; font-size: 0.7rem; color: var(--muted); text-align: right; }
 .connect-btn {
   background: var(--forest);
   color: var(--cream);
@@ -1837,6 +1854,19 @@ select.modal-input { background: #fff; }
             <button class="connect-btn" id="sheetsConnectBtn">Einrichten</button>
           </div>
         </div>
+      </div>
+
+      <!-- SYNC & FEHLERLOG (FF-CORE) -->
+      <div class="card" id="syncPanel">
+        <div class="card-label">Sync &amp; Fehlerlog</div>
+        <div id="syncBereiche"></div>
+        <div class="backup-aktionen sync-aktionen">
+          <button type="button" class="connect-btn" id="syncJetztBtn">↻ Jetzt synchronisieren</button>
+          <button type="button" class="connect-btn secondary" id="syncLogKopierenBtn">Log kopieren</button>
+          <button type="button" class="connect-btn secondary" id="syncLogLeerenBtn">Log leeren</button>
+        </div>
+        <div class="sync-log" id="syncLog"></div>
+        <div class="sync-version" id="syncVersion"></div>
       </div>
 
       <!-- SHEETS SETUP MODAL -->
@@ -5438,6 +5468,7 @@ function sammleBackupDaten() {
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
     if (!key || !key.startsWith('ff_') || BACKUP_AUSGESCHLOSSEN.includes(key)) continue;
+    if (key.startsWith('ff_sync_') || key === 'ff_fehlerlog') continue; // gerätebezogen
     const wert = localStorage.getItem(key);
     try { daten[key] = JSON.parse(wert); } catch (e) { roh[key] = wert; }
   }
@@ -5513,6 +5544,7 @@ async function importiereBackup(datei) {
 
   // 2) Bisherige ff_-Daten entfernen (außer Zugangsdaten und Sicherung)
   stelleBackupDatenWieder(backup.daten, backup.roh || {});
+  vergesseSyncStand();
 
   // 3) Optional: Sheet-Bereiche als "nicht übertragen" markieren -> werden beim
   //    Start hochgeladen (bzw. per ↻, falls die Google-Anmeldung abgelaufen ist)
@@ -5553,6 +5585,7 @@ function macheImportRueckgaengig() {
   const insSheet = (getSheetId('vorrat') || getSheetId('wartung')) &&
     confirm('Auch Google Sheets auf diesen Stand zurücksetzen?\n\nOK = Vorrat, Wartung und Regeln im Sheet ersetzen.\nAbbrechen = nur dieses Gerät (beim nächsten Laden gewinnt dann der Stand im Sheet).');
   stelleBackupDatenWieder(sicherung.daten, sicherung.roh || {});
+  vergesseSyncStand();
   localStorage.removeItem('ff_backup_vor_import');
   if (insSheet) {
     const offen = {};
@@ -5656,6 +5689,7 @@ function setupLagerortPaare() {
 
 function renderFamilie() {
   renderConnections();
+  renderSyncPanel();
   renderBackupStatus();
   renderLagerortPaare();
 
@@ -6405,6 +6439,7 @@ function init() {
   setupWartungModal();
   setupRegelModal();
   setupBackup();
+  setupSyncPanel();
   setupLagerortPaare();
   setupVorschlagModal();
   setupGerichtAuswahlModal();
@@ -6566,6 +6601,7 @@ function stelleGoogleTokenSicher() {
 
 function renderConnectionsSicher() {
   if (document.getElementById('sheetsStatus')) renderConnections();
+  renderSyncPanelSicher();
 }
 
 // ── WEITERE GOOGLE-KONTEN (nur Kalender, nur lesend) ──────────
@@ -6765,6 +6801,7 @@ async function fetchGoogleCalendarList(token = isGoogleConnected() ? googleAcces
     }));
   } catch (err) {
     console.error('Kalenderliste laden fehlgeschlagen:', err);
+    ffLog('fehler', 'google', `Kalenderliste laden: ${err.message}`);
     return [];
   }
 }
@@ -6882,6 +6919,7 @@ async function syncGoogleCalendar() {
     save('termine', [...manual, ...eindeutig]);
   } catch (err) {
     console.error('Google Calendar Sync Fehler:', err);
+    ffLog('fehler', 'google', `Kalender-Sync: ${err.message}`);
     showToast('Kalender-Sync fehlgeschlagen.');
   }
 }
@@ -6960,6 +6998,7 @@ async function syncGoogleTasks() {
     aktualisiereMaterialEinkauf(); // neue/erledigte Aufgaben -> Materialbedarf neu prüfen
   } catch (err) {
     console.error('Google Tasks Sync Fehler:', err);
+    ffLog('fehler', 'google', `Aufgaben-Sync: ${err.message}`);
     showToast('Aufgaben-Sync fehlgeschlagen.');
   }
 }
@@ -6989,16 +7028,15 @@ async function schreibeGoogleTaskStatus(aufgabe, done) {
     if (!res.ok) throw new Error('Tasks API PATCH: ' + res.status);
   } catch (err) {
     console.error('Google Task Status zurückschreiben fehlgeschlagen:', err);
+    ffLog('fehler', 'google', `Aufgabe „${aufgabe.title || ''}“ abhaken: ${err.message}`);
     showToast('Konnte Status nicht zu Google synchronisieren.');
   }
 }
 
 // ── GOOGLE SHEETS: Vorrat + Wartung ───────────────────────────
-// FamilyManager ist das führende System -- Sheets dient nur als
-// Speicher/Sync (kein Polling): beim App-Start bzw. Verbinden wird EINMAL
-// geladen, danach schreibt jede Änderung SOFORT zurück. Bei gleichzeitigen
-// Änderungen durch mehrere Personen gewinnt die zuletzt geschriebene
-// Version (kein Konfliktabgleich) -- das ist bewusst so einfach gehalten.
+// Sheets ist der gemeinsame Speicher beider Geräte. Abgeglichen wird beim
+// App-Start, beim Verbinden, per ↻ und nach jeder lokalen Änderung --
+// zeilenweise über die zentrale Sync-Schicht (FF-CORE, siehe unten).
 
 const VORRAT_SHEET_SPALTEN = ['ID','Artikel','Menge','Einheit','Kategorie','Ablaufdatum','Lagerort','Einzelmenge','Anzahl','IstRest','AngelegtAm','ZuletztGeändert','Notiz','ErstelltAm'];
 const WARTUNG_SHEET_SPALTEN = ['ID','Gerät','Aufgabe','Intervall','ZuletztErledigt','NächsteFälligkeit','Notiz','ZuletztGeändert','Historie'];
@@ -7074,7 +7112,8 @@ async function pruefeSheetsAntwort(res) {
 // Letzten Fehler je Bereich merken -> bleibt unter Familie sichtbar
 function merkeSheetsFehler(bereich, text) {
   const f = LS.get('ff_sheets_fehler', {});
-  if (text) f[bereich] = text; else delete f[bereich];
+  if (text) { if (f[bereich] !== text) ffLog('fehler', bereich, text); f[bereich] = text; }
+  else delete f[bereich];
   LS.set('ff_sheets_fehler', f);
   renderConnectionsSicher();
 }
@@ -7263,115 +7302,607 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
   if (schreiben) schreibeVorratZuSheets();
 }
 
-// ── SYNC-SCHUTZ ───────────────────────────────────────────────
-// Jede lokale Änderung wird als "noch nicht übertragen" markiert (mit
-// Zeitstempel), bis das Sheet sie bestätigt hat. Beim Laden gewinnen
-// nicht übertragene lokale Änderungen -> sie werden ins Sheet geschrieben
-// statt vom (älteren) Sheet-Stand überschrieben zu werden.
-const SYNC_LABEL = { vorrat: 'Vorrat', wartung: 'Wartung', regeln: 'Regeln', gegessen: 'Gegessen' };
-function getSyncOffen() { return LS.get('ff_sync_offen', {}); }
-function markiereSyncOffen(bereich) {
-  const o = getSyncOffen();
-  const stempel = Date.now() + Math.random(); // eindeutig je Änderung
-  o[bereich] = stempel;
-  LS.set('ff_sync_offen', o);
-  return stempel;
-}
-function markiereSyncErledigt(bereich, stempel) {
-  const o = getSyncOffen();
-  // Nur löschen, wenn seitdem keine neuere Änderung dazugekommen ist
-  if (o[bereich] === stempel) { delete o[bereich]; LS.set('ff_sync_offen', o); }
-}
+/* ===== FF-CORE v1.0 · SEKTION: Sync-Schicht ===== */
+// ══════════════════════════════════════════════════════════════
+// Tabellen-agnostische Zeilen-Synchronisation zwischen localStorage und
+// Google Sheets. Wird in FamilyFlow UND (später) posteingang.html identisch
+// verwendet -- Änderungen hier immer in beiden Dateien nachziehen und
+// FF_CORE_VERSION erhöhen.
+//
+// Prinzip:
+//  • Jeder Bereich (Vorrat, Wartung, …) meldet sich per registriereSyncBereich()
+//    mit Sheet-ID, Tab, Spaltenliste und Umwandlungsfunktionen an.
+//  • Jede Zeile hat eine ID (Spalte "ID") und einen Zeitstempel
+//    (Spalte "ZuletztGeändert"), den NUR diese Schicht setzt.
+//  • Lokale Änderungen werden sofort erkannt (Vergleich mit dem zuletzt
+//    abgeglichenen Stand = "Basis") und mit Zeitpunkt in einer dauerhaften
+//    Warteschlange (ff_sync_q_<bereich>) vermerkt. Sie überlebt Neustarts
+//    und Offline-Phasen.
+//  • Abgleich: Sheet lesen → Zeile für Zeile zusammenführen → nur wenn sich
+//    etwas geändert hat, zurückschreiben.
+//      - nur lokal geändert      → lokaler Stand
+//      - nur im Sheet geändert   → Sheet-Stand
+//      - beide geändert          → neuerer ZuletztGeändert gewinnt (Konflikt
+//                                  wird im Fehlerlog vermerkt)
+//      - lokal gelöscht          → Zeile entfällt (außer sie wurde danach
+//                                  woanders geändert)
+//      - im Sheet gelöscht       → lokal entfernen (außer lokal geändert)
+//  • Fehler und Konflikte landen im Fehlerlog (Familie → Sync & Fehlerlog).
+//
+// Übergang vom alten Verfahren / nach Backup-Import (noch keine Basis):
+//  • ff_sync_offen[bereich] gesetzt → lokaler Stand ersetzt das Sheet
+//    (nur nach Backup-Import mit "auch ins Sheet" bzw. aus alter Version)
+//  • lokal geändert vor 1. Abgleich → lokale Zeilen gewinnen, nur im Sheet
+//                                     stehende Zeilen bleiben erhalten
+//  • Sheet leer, lokal Daten        → lokaler Stand wird hochgeladen
+//  • sonst                          → Sheet-Stand wird übernommen
+const FF_CORE_VERSION = '1.0';
+const FF_APP_VERSION  = '1.1.0';
 
-// Schreibvorgänge je Bereich nacheinander ausführen, damit sich zwei schnelle
-// Änderungen nicht überholen (sonst könnte ein älterer Stand zuletzt landen).
-const _schreibWarteschlange = {};
-function schreibeBereich(bereich, sheetBereich, tab, spalten, zeilenFn) {
-  if (!getSheetId(sheetBereich)) return Promise.resolve(false); // kein Sheet -> rein lokal
-  const stempel = markiereSyncOffen(bereich);
-  renderConnectionsSicher();
-
-  const job = async () => {
-    const ok = await stelleGoogleTokenSicher();
-    if (!ok) {
-      showToast(`${SYNC_LABEL[bereich]}: lokal gespeichert – wird beim nächsten Verbinden übertragen.`);
-      renderConnectionsSicher();
-      return false;
-    }
-    try {
-      // Zeilen ERST JETZT erzeugen -> immer der aktuellste lokale Stand
-      await schreibeSheetTab(sheetBereich, tab, spalten, zeilenFn());
-      markiereSyncErledigt(bereich, stempel);
-      merkeSheetsFehler(bereich, null);
-      return true;
-    } catch (err) {
-      console.error(`${SYNC_LABEL[bereich]} zu Sheets schreiben fehlgeschlagen:`, err);
-      showToast(`${SYNC_LABEL[bereich]}: ${err.message} (lokal gesichert)`, 8000);
-      merkeSheetsFehler(bereich, err.message);
-      return false;
-    }
-  };
-  const vorher = _schreibWarteschlange[bereich] || Promise.resolve();
-  const lauf = vorher.then(job, job);
-  _schreibWarteschlange[bereich] = lauf;
-  return lauf;
-}
-
-// Laden mit Schutz: offene lokale Änderungen oder ein leeres Sheet bei
-// vorhandenen lokalen Daten -> lokal hochladen statt überschreiben.
-// Gibt true zurück, wenn der Sheet-Stand übernommen werden darf.
-async function darfSheetStandUebernehmen(bereich, zeilenAnzahl, lokaleAnzahl, hochladen) {
-  if (getSyncOffen()[bereich]) {
-    await hochladen();
-    return false;
-  }
-  if (zeilenAnzahl === 0 && lokaleAnzahl > 0) {
-    await hochladen();
-    return false;
-  }
-  return true;
-}
-
-async function ladeVorratVonSheets() {
+// ── FEHLERLOG ─────────────────────────────────────────────────
+// art: 'fehler' | 'konflikt' | 'info'
+const FEHLERLOG_MAX = 200;
+function ffLog(art, bereich, text) {
   try {
-    const rows = await ladeSheetTab('vorrat', 'Vorrat');
-    if (rows === null) return;
-    const datenZeilen = rows.slice(1); // erste Zeile ist die Kopfzeile
-    const vorrat = datenZeilen.map(zeileZuVorratItem).filter(Boolean);
-    // Brot: der NEUERE Stand gewinnt (Zeitstempel), egal ob lokal oder Sheet.
-    // Vor dem evtl. Hochladen anwenden, damit kein Gerät mit altem Stand
-    // frisch gebackenes Brot im Sheet überschreibt.
-    const brot = vorrat.find(istBrotEintrag);
-    const sheetStempel = brot?.zuletztGeaendert ? (Date.parse(brot.zuletztGeaendert) || 0) : 0;
-    const lokalStempel = state.brotvorrat.geaendertAm || 0;
-    const sheetBrotNeuer = !!brot && sheetStempel >= lokalStempel;
-    if (sheetBrotNeuer) {
-      save('brotvorrat', { bestand: brot.menge, letztGebacken: brot.angelegtAm, geaendertAm: sheetStempel });
-      upsertBrotInVorrat();
+    const log = LS.get('ff_fehlerlog', []);
+    const jetzt = new Date().toISOString();
+    const letzte = log[0];
+    if (letzte && letzte.art === art && letzte.bereich === bereich && letzte.text === text) {
+      letzte.anzahl = (letzte.anzahl || 1) + 1;
+      letzte.zeit = jetzt;
+    } else {
+      log.unshift({ zeit: jetzt, art, bereich, text: String(text).slice(0, 500) });
+    }
+    LS.set('ff_fehlerlog', log.slice(0, FEHLERLOG_MAX));
+  } catch (e) {
+    console.error('Fehlerlog konnte nicht geschrieben werden:', e);
+  }
+  renderSyncPanelSicher();
+}
+
+// Unerwartete Skriptfehler nicht still verschlucken
+window.addEventListener('error', (e) => {
+  if (!e.message) return;
+  ffLog('fehler', 'app', `${e.message}${e.lineno ? ` (Zeile ${e.lineno})` : ''}`);
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const grund = e.reason?.message || String(e.reason || 'unbekannt');
+  ffLog('fehler', 'app', `Unbehandelter Fehler: ${grund}`);
+});
+
+// ── REGISTRIERUNG ─────────────────────────────────────────────
+// cfg = {
+//   label:       'Vorrat'                       (Anzeige)
+//   sheetId:     () => 'abc…' | null            (Spreadsheet-ID)
+//   tab:         'Vorrat'                       (bevorzugter Tab-Name)
+//   spalten:     ['ID', …, 'ZuletztGeändert', …] (Reihenfolge im Sheet)
+//   lesen:       () => [items]                  (lokaler Stand)
+//   schreiben:   (items) => void                (lokal speichern)
+//   zuZeile:     (item) => [werte]              (in Spaltenreihenfolge)
+//   vonZeile:    ([werte]) => item | null
+//   titel:       (item) => 'Text'               (optional, für Meldungen)
+//   idPraefix:   'vr_'                          (optional, für Zeilen ohne ID)
+//   nachAbgleich:(items) => void                (optional)
+// }
+const _syncBereiche = {};
+function registriereSyncBereich(name, cfg) {
+  if (cfg.spalten.indexOf('ID') < 0 || cfg.spalten.indexOf('ZuletztGeändert') < 0) {
+    throw new Error(`Sync-Bereich ${name}: Spalten "ID" und "ZuletztGeändert" sind Pflicht.`);
+  }
+  _syncBereiche[name] = cfg;
+  SYNC_LABEL[name] = cfg.label;
+}
+const SYNC_LABEL = { gegessen: 'Gegessen', app: 'App', google: 'Google' };
+
+// ── SPEICHER: Basis, Warteschlange, Status ────────────────────
+const syncKey = (art, name) => `ff_sync_${art}_${name}`;
+function ladeSyncBasis(name)       { return LS.get(syncKey('basis', name), null); }
+function ladeSyncQueue(name)       { return LS.get(syncKey('q', name), null) || { aend: {}, loesch: {} }; }
+function speichereSyncQueue(name, q) {
+  if (!Object.keys(q.aend).length && !Object.keys(q.loesch).length) localStorage.removeItem(syncKey('q', name));
+  else LS.set(syncKey('q', name), q);
+}
+function getSyncStatus() { return LS.get('ff_sync_status', {}); }
+function setzeSyncStatus(name, teil) {
+  const s = getSyncStatus();
+  s[name] = { ...(s[name] || {}), ...teil };
+  LS.set('ff_sync_status', s);
+}
+
+// "Ersetzen"-Markierung (altes Verfahren, Backup-Import): lokaler Stand
+// ersetzt beim nächsten Abgleich das Sheet komplett.
+function ladeOffenFlags() { return LS.get('ff_sync_offen', {}); }
+function setzeOffenFlag(name, an) {
+  const o = ladeOffenFlags();
+  if (an) o[name] = o[name] || Date.now(); else delete o[name];
+  LS.set('ff_sync_offen', o);
+}
+
+// Anzahl noch nicht übertragener Änderungen je Bereich
+function offeneAenderungen(name) {
+  const q = ladeSyncQueue(name);
+  const n = Object.keys(q.aend).length + Object.keys(q.loesch).length;
+  return n || (ladeOffenFlags()[name] ? 1 : 0);
+}
+// Kompatibel zur bisherigen Anzeige: { bereich: true } für alles Offene
+function getSyncOffen() {
+  const o = { ...ladeOffenFlags() };
+  Object.keys(_syncBereiche).forEach(n => {
+    if (!_syncBereiche[n].sheetId()) { if (n in o) delete o[n]; return; }
+    if (offeneAenderungen(n)) o[n] = true;
+  });
+  if (LS.get('ff_gegessen_offen', []).length) o.gegessen = true;
+  return o;
+}
+
+// ── HILFSFUNKTIONEN ───────────────────────────────────────────
+function normZelle(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
+  return String(v).trim();
+}
+function zeilenHash(zeile, ohneIdx = -1) {
+  return zeile.map((v, i) => (i === ohneIdx ? '' : normZelle(v))).join('␟');
+}
+function auffuellen(zeile, n) {
+  const z = (zeile || []).slice(0, n);
+  while (z.length < n) z.push('');
+  return z;
+}
+// Spalten über die Kopfzeile finden (Groß/klein egal); fehlt eine, gilt
+// ihre Position laut Spaltenliste.
+function spaltenIndex(kopf, spalten) {
+  const k = (kopf || []).map(s => normZelle(s).toLowerCase());
+  return spalten.map((s, i) => { const j = k.indexOf(s.toLowerCase()); return j >= 0 ? j : i; });
+}
+
+// Liest einen Tab roh. UNFORMATTED_VALUE: Zahlen kommen als Zahl zurück
+// (nicht als "1,5" je nach Sheet-Gebietsschema), Datumswerte als Text.
+async function sheetsLeseTab(spreadsheetId, tab) {
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(tab))}`
+    + '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING';
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${googleAccessToken.token}` } });
+  await pruefeSheetsAntwort(res);
+  return (await res.json()).values || [];
+}
+
+// Schreibt einen Tab komplett (Kopfzeile + Daten) und leert überzählige Zeilen.
+async function sheetsSchreibeTab(spreadsheetId, tab, alleZeilen, spaltenAnzahl) {
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(tab, 'A1'))}?valueInputOption=RAW`;
+  const res = await fetch(url, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ values: alleZeilen }),
+  });
+  await pruefeSheetsAntwort(res);
+  const letzteSpalte = String.fromCharCode(64 + Math.min(26, Math.max(spaltenAnzahl, 1)));
+  const clearUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(tab, `A${alleZeilen.length + 1}:${letzteSpalte}5000`))}:clear`;
+  const clearRes = await fetch(clearUrl, { method: 'POST', headers: { Authorization: `Bearer ${googleAccessToken.token}` } })
+    .catch(e => ({ ok: false, status: 0, statusText: e.message }));
+  if (!clearRes.ok) ffLog('fehler', 'google', `Überzählige Zeilen in "${tab}" konnten nicht geleert werden (${clearRes.status || clearRes.statusText}).`);
+  LS.set('ff_sheets_zuletzt_geschrieben', new Date().toISOString());
+}
+
+// Schreibt nur einzelne Zeilen (per Zeilennummer) und hängt neue an.
+async function sheetsSchreibeZeilen(spreadsheetId, tab, updates, neu, spaltenAnzahl) {
+  const letzteSpalte = String.fromCharCode(64 + Math.min(26, Math.max(spaltenAnzahl, 1)));
+  const kopf = { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' };
+  if (updates.length) {
+    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchUpdate`, {
+      method: 'POST', headers: kopf,
+      body: JSON.stringify({
+        valueInputOption: 'RAW',
+        data: updates.map(u => ({ range: a1(tab, `A${u.nr}:${letzteSpalte}${u.nr}`), values: [u.zeile] })),
+      }),
+    });
+    await pruefeSheetsAntwort(res);
+  }
+  if (neu.length) {
+    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(tab, 'A1'))}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
+      method: 'POST', headers: kopf, body: JSON.stringify({ values: neu }),
+    });
+    await pruefeSheetsAntwort(res);
+  }
+  LS.set('ff_sheets_zuletzt_geschrieben', new Date().toISOString());
+}
+
+// ── LOKALE ÄNDERUNGEN ERFASSEN ────────────────────────────────
+// Vergleicht den lokalen Stand mit der Basis und vermerkt geänderte, neue
+// und gelöschte Zeilen mit Zeitstempel in der Warteschlange.
+function erfasseLokaleAenderungen(name) {
+  const cfg = _syncBereiche[name];
+  if (!cfg || !cfg.sheetId()) return;
+  // Noch nie abgeglichen: alle lokalen Zeilen gelten als geändert, aber
+  // nichts als gelöscht (Zeilen, die nur im Sheet stehen, bleiben erhalten).
+  const ohneBasis = !ladeSyncBasis(name);
+  const basis = ladeSyncBasis(name) || {};
+  const idIdx = cfg.spalten.indexOf('ID'), tsIdx = cfg.spalten.indexOf('ZuletztGeändert');
+  const q = ladeSyncQueue(name);
+  const jetzt = new Date().toISOString();
+  const gesehen = new Set();
+  cfg.lesen().forEach(item => {
+    const zeile = auffuellen(cfg.zuZeile(item), cfg.spalten.length);
+    const id = normZelle(zeile[idIdx]);
+    if (!id) return;
+    gesehen.add(id);
+    const h = zeilenHash(zeile, tsIdx);
+    if (!basis[id] || basis[id].l !== h) {
+      if (!q.aend[id] || q.aend[id].h !== h) q.aend[id] = { ts: jetzt, h };
+      delete q.loesch[id];
+    } else {
+      delete q.aend[id]; // auf den abgeglichenen Stand zurückgeändert
+    }
+  });
+  if (!ohneBasis) Object.keys(basis).forEach(id => { if (!gesehen.has(id) && !q.loesch[id]) q.loesch[id] = jetzt; });
+  Object.keys(q.aend).forEach(id => { if (!gesehen.has(id)) delete q.aend[id]; });
+  speichereSyncQueue(name, q);
+}
+
+// ── ABGLEICH ──────────────────────────────────────────────────
+// Je Bereich läuft höchstens ein Abgleich, ein weiterer wird angehängt
+// (mehrere schnelle Änderungen → ein Nachlauf statt vieler).
+const _syncLauf = {};
+function synchronisiereBereich(name) {
+  const s = (_syncLauf[name] = _syncLauf[name] || { lauf: null, wartend: null });
+  if (!s.lauf) {
+    s.lauf = _synchronisiereMitWiederholung(name).finally(() => { s.lauf = null; });
+    return s.lauf;
+  }
+  if (!s.wartend) {
+    s.wartend = s.lauf.catch(() => {}).then(() => { s.wartend = null; return synchronisiereBereich(name); });
+  }
+  return s.wartend;
+}
+
+async function _synchronisiereMitWiederholung(name) {
+  for (let versuch = 0; versuch < 3; versuch++) {
+    const ergebnis = await _synchronisiere(name);
+    if (ergebnis !== 'nochmal') return ergebnis;
+  }
+  ffLog('info', name, 'Sheet wurde gerade gleichzeitig geändert – Abgleich wird in Kürze wiederholt.');
+  return false;
+}
+
+// Gibt true (abgeglichen), false (nicht möglich/Fehler) oder 'nochmal'
+// (während des Abgleichs lokal geändert) zurück.
+async function _synchronisiere(name) {
+  const cfg = _syncBereiche[name];
+  const spreadsheetId = cfg?.sheetId();
+  if (!spreadsheetId) return false;
+
+  erfasseLokaleAenderungen(name);
+  if (!(await stelleGoogleTokenSicher())) {
+    if (offeneAenderungen(name)) {
+      showToast(`${cfg.label}: lokal gespeichert – wird beim nächsten Verbinden übertragen.`);
+    }
+    setzeSyncStatus(name, { offline: true });
+    renderConnectionsSicher();
+    return false;
+  }
+
+  const n = cfg.spalten.length;
+  const idIdx = cfg.spalten.indexOf('ID'), tsIdx = cfg.spalten.indexOf('ZuletztGeändert');
+  const titelVon = (item, zeile) => (item && cfg.titel ? cfg.titel(item) : normZelle(zeile?.[1])) || '(ohne Titel)';
+  const lokalSignatur = () => cfg.lesen().map(i => zeilenHash(auffuellen(cfg.zuZeile(i), n), tsIdx)).join('\n');
+
+  try {
+    setzeSyncStatus(name, { laeuft: true });
+    const tab = await ermittleTabName(spreadsheetId, cfg.tab);
+    const roh = await sheetsLeseTab(spreadsheetId, tab);
+
+    // Lokale Änderungen, die während des Lesens passiert sind, einbeziehen
+    erfasseLokaleAenderungen(name);
+    const signaturVorher = lokalSignatur();
+
+    // ── Sheet-Zeilen aufbereiten
+    const kopf = roh[0] || [];
+    const idx = spaltenIndex(kopf, cfg.spalten);
+    const kopfPasst = zeilenHash(auffuellen(kopf, n)) === zeilenHash(cfg.spalten);
+    if (roh.length && !kopfPasst) {
+      const fehlend = cfg.spalten.filter(s => !kopf.some(k => normZelle(k).toLowerCase() === s.toLowerCase()));
+      if (fehlend.length) ffLog('info', name, `Kopfzeile im Tab "${tab}" ergänzt/korrigiert (fehlte: ${fehlend.join(', ')}).`);
+    }
+    // komplett = ganzen Tab neu schreiben (Kopfzeile falsch, doppelte IDs,
+    // gelöschte Zeilen). Sonst werden nur geänderte Zeilen gezielt
+    // überschrieben und neue angehängt -- so bleiben gleichzeitige
+    // Änderungen anderer Geräte an anderen Zeilen unangetastet.
+    let komplett = !roh.length || !kopfPasst;
+    const remoteMap = new Map();
+    roh.slice(1).forEach((r, i) => {
+      const z = idx.map(j => (r[j] === undefined ? '' : r[j]));
+      if (z.every(v => normZelle(v) === '')) return; // Leerzeile
+      let rid = normZelle(z[idIdx]), idNeu = false;
+      if (!rid) { rid = (cfg.idPraefix || 'id_') + uid(); z[idIdx] = rid; idNeu = true; }
+      const eintrag = { id: rid, nr: i + 2, idNeu, zeile: z, ts: Date.parse(normZelle(z[tsIdx])) || 0, h: zeilenHash(z, tsIdx) };
+      const alt = remoteMap.get(rid);
+      if (alt) {
+        komplett = true;
+        ffLog('info', name, `Doppelte ID ${rid} im Sheet – neuere Zeile behalten.`);
+        if (alt.ts >= eintrag.ts) return;
+      }
+      remoteMap.set(rid, eintrag);
+    });
+    const remote = [...remoteMap.values()];
+
+    // ── Lokalen Stand aufbereiten
+    const lokalMap = new Map();
+    cfg.lesen().forEach(item => {
+      const z = auffuellen(cfg.zuZeile(item), n);
+      const id = normZelle(z[idIdx]);
+      if (id && !lokalMap.has(id)) lokalMap.set(id, { item, zeile: z, h: zeilenHash(z, tsIdx) });
+    });
+
+    const gespeicherteBasis = ladeSyncBasis(name);
+    const basis = gespeicherteBasis || {};
+    const q = ladeSyncQueue(name);
+    const hatQueue = Object.keys(q.aend).length + Object.keys(q.loesch).length > 0;
+    const jetztIso = new Date().toISOString();
+    let modus = 'normal';
+    if (ladeOffenFlags()[name]) modus = 'lokal';             // Backup-Import: ersetzen
+    else if (!gespeicherteBasis && !hatQueue) modus = (!remote.length && lokalMap.size) ? 'lokal' : 'sheet';
+
+    const ausgabe = []; // { id, zeile, item|null }
+    const vonLokal = (id, ts) => {
+      const l = lokalMap.get(id);
+      const z = [...l.zeile];
+      z[tsIdx] = ts;
+      ausgabe.push({ id, zeile: z, item: l.item });
+    };
+    const vonSheet = (r) => {
+      const l = lokalMap.get(r.id);
+      // Inhalt identisch → lokales Objekt behalten (evtl. Zusatzfelder bleiben)
+      ausgabe.push({ id: r.id, zeile: r.zeile, item: (l && l.h === r.h) ? l.item : null });
+    };
+
+    if (modus === 'lokal') {
+      lokalMap.forEach((l, id) => {
+        const r = remoteMap.get(id);
+        if (r && r.h === l.h) vonSheet(r); else vonLokal(id, jetztIso);
+      });
+    } else if (modus === 'sheet') {
+      remote.forEach(vonSheet);
+    } else {
+      remote.forEach(r => {
+        const b = basis[r.id];
+        const remoteGeaendert = !b || b.r !== r.h;
+        const geloeschtAm = q.loesch[r.id];
+        const aenderung = q.aend[r.id];
+        const l = lokalMap.get(r.id);
+
+        if (geloeschtAm) {
+          if (remoteGeaendert && r.ts > Date.parse(geloeschtAm)) {
+            vonSheet(r);
+            ffLog('konflikt', name, `„${titelVon(null, r.zeile)}“ wurde hier gelöscht, auf einem anderen Gerät aber später geändert – Eintrag bleibt erhalten.`);
+          }
+          return; // Zeile entfällt
+        }
+        if (aenderung && l) {
+          if (r.h === l.h) { vonSheet(r); return; } // beide gleich geändert
+          if (remoteGeaendert && r.ts > Date.parse(aenderung.ts)) {
+            vonSheet(r);
+            ffLog('konflikt', name, `„${titelVon(l.item)}“ wurde auf zwei Geräten geändert – neuerer Stand aus dem Sheet übernommen, lokale Änderung verworfen.`);
+          } else {
+            vonLokal(r.id, aenderung.ts);
+            if (remoteGeaendert) ffLog('konflikt', name, `„${titelVon(l.item)}“ wurde auf zwei Geräten geändert – neuerer lokaler Stand gewinnt.`);
+          }
+          return;
+        }
+        vonSheet(r);
+      });
+      lokalMap.forEach((l, id) => {
+        if (remoteMap.has(id)) return;
+        if (q.aend[id]) {
+          vonLokal(id, q.aend[id].ts);
+          if (basis[id]) ffLog('konflikt', name, `„${titelVon(l.item)}“ wurde woanders gelöscht, hier aber geändert – Eintrag wiederhergestellt.`);
+        } else if (!basis[id]) {
+          vonLokal(id, jetztIso); // ohne Vermerk neu (sollte nicht vorkommen)
+        }
+        // sonst: im Sheet gelöscht → lokal entfernen
+      });
     }
 
-    const lokal = LS.get('ff_vorrat', []);
-    if (!(await darfSheetStandUebernehmen('vorrat', vorrat.length, lokal.length, schreibeVorratZuSheets))) return;
-    LS.set('ff_vorrat', vorrat);
-    merkeSheetsFehler('vorrat', null);
-    vorrat.forEach(merkeVorratImKatalog);
+    // ── Was muss ins Sheet?
+    const ausgabeIds = new Set(ausgabe.map(a => a.id));
+    if (remote.some(r => !ausgabeIds.has(r.id))) komplett = true; // Zeilen entfallen
+    const updates = [], neu = [];
+    ausgabe.forEach(a => {
+      const r = remoteMap.get(a.id);
+      if (!r) neu.push(a.zeile);
+      else if (r.idNeu || zeilenHash(a.zeile) !== zeilenHash(r.zeile)) updates.push({ nr: r.nr, zeile: a.zeile });
+    });
+    const mussSchreiben = komplett || updates.length > 0 || neu.length > 0;
 
-    if (!sheetBrotNeuer && state.brotvorrat.bestand !== null) {
-      // Lokaler Brotstand ist neuer (oder fehlt im Sheet) -> behalten und hochladen
-      upsertBrotInVorrat();
-      schreibeVorratZuSheets();
+    if (mussSchreiben) {
+      if (lokalSignatur() !== signaturVorher) return 'nochmal';
+      // Unmittelbar vor dem Schreiben prüfen, ob ein anderes Gerät das
+      // Sheet inzwischen geändert hat -- dann neu zusammenführen.
+      const kontrolle = await sheetsLeseTab(spreadsheetId, tab);
+      if (JSON.stringify(kontrolle) !== JSON.stringify(roh)) return 'nochmal';
+      if (lokalSignatur() !== signaturVorher) return 'nochmal';
+      if (komplett) await sheetsSchreibeTab(spreadsheetId, tab, [cfg.spalten, ...ausgabe.map(a => a.zeile)], n);
+      else await sheetsSchreibeZeilen(spreadsheetId, tab, updates, neu, n);
     }
+
+    // Während des Schreibens lokal geändert? Dann nicht überschreiben,
+    // sondern neu abgleichen (die Änderung steht bereits in der Warteschlange).
+    if (lokalSignatur() !== signaturVorher) return 'nochmal';
+
+    // ── Lokal übernehmen + neue Basis
+    const neueBasis = {};
+    const items = [];
+    ausgabe.forEach(a => {
+      const item = a.item || cfg.vonZeile(a.zeile);
+      if (!item) return;
+      items.push(item);
+      neueBasis[a.id] = { l: zeilenHash(auffuellen(cfg.zuZeile(item), n), tsIdx), r: zeilenHash(a.zeile, tsIdx) };
+    });
+    cfg.schreiben(items);
+    LS.set(syncKey('basis', name), neueBasis);
+    localStorage.removeItem(syncKey('q', name));
+    setzeOffenFlag(name, false);
+    setzeSyncStatus(name, { ok: new Date().toISOString(), offline: false, laeuft: false, geschrieben: mussSchreiben, zeilen: items.length });
+    merkeSheetsFehler(name, null);
+    if (cfg.nachAbgleich) {
+      try { cfg.nachAbgleich(items); }
+      catch (e) { ffLog('fehler', name, `Nach dem Abgleich: ${e.message}`); }
+    }
+    return true;
   } catch (err) {
-    console.error('Vorrat von Sheets laden fehlgeschlagen:', err);
-    showToast(`Vorrat: ${err.message}`, 8000);
-    merkeSheetsFehler('vorrat', err.message);
+    console.error(`${cfg.label}: Abgleich mit Sheets fehlgeschlagen:`, err);
+    showToast(`${cfg.label}: ${err.message} (lokal gesichert)`, 8000);
+    merkeSheetsFehler(name, err.message);
+    return false;
+  } finally {
+    setzeSyncStatus(name, { laeuft: false });
+    renderConnectionsSicher();
   }
 }
 
-async function schreibeVorratZuSheets() {
-  return schreibeBereich('vorrat', 'vorrat', 'Vorrat', VORRAT_SHEET_SPALTEN,
-    () => LS.get('ff_vorrat', []).map(vorratItemZuZeile));
+// Lokale Änderung melden: sofort vermerken, dann abgleichen.
+function meldeAenderung(name) {
+  erfasseLokaleAenderungen(name);
+  renderConnectionsSicher();
+  return synchronisiereBereich(name);
 }
+
+// Alle registrierten Bereiche (mit Sheet) abgleichen
+function synchronisiereAlle() {
+  return Promise.all(Object.keys(_syncBereiche)
+    .filter(n => _syncBereiche[n].sheetId())
+    .map(n => synchronisiereBereich(n)));
+}
+
+// Offene Änderungen automatisch nachreichen: wenn das Gerät wieder online
+// ist, und regelmäßig, solange die Google-Anmeldung gültig ist.
+function sendeOffeneAenderungen() {
+  Object.keys(_syncBereiche).forEach(n => {
+    if (_syncBereiche[n].sheetId() && offeneAenderungen(n)) synchronisiereBereich(n);
+  });
+  if (LS.get('ff_gegessen_offen', []).length) sendeGegessenWarteschlange();
+}
+window.addEventListener('online', () => {
+  ffLog('info', 'app', 'Wieder online – offene Änderungen werden übertragen.');
+  sendeOffeneAenderungen();
+});
+setInterval(() => { if (isGoogleConnected() && navigator.onLine !== false) sendeOffeneAenderungen(); }, 60 * 1000);
+
+// Wird beim Backup-Import aufgerufen: Abgleichstand vergessen, damit der
+// nächste Abgleich nach den Übergangsregeln (siehe oben) läuft.
+function vergesseSyncStand() {
+  const weg = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && (k.startsWith('ff_sync_basis_') || k.startsWith('ff_sync_q_'))) weg.push(k);
+  }
+  weg.forEach(k => localStorage.removeItem(k));
+}
+
+// ── SYNC & FEHLERLOG: Anzeige (Familie) ───────────────────────
+function formatZeitKurz(iso) {
+  if (!iso) return '–';
+  const d = new Date(iso);
+  if (isNaN(d)) return '–';
+  const heute = toLocalDateStr(new Date()) === toLocalDateStr(d);
+  return heute
+    ? d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+function escHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function renderSyncPanelSicher() {
+  if (document.getElementById('syncPanel')) renderSyncPanel();
+}
+function renderSyncPanel() {
+  const el = document.getElementById('syncPanel');
+  if (!el) return;
+  const status = getSyncStatus();
+  const fehler = LS.get('ff_sheets_fehler', {});
+  const bereiche = Object.keys(_syncBereiche).filter(n => _syncBereiche[n].sheetId());
+  const zeilen = bereiche.map(n => {
+    const s = status[n] || {};
+    const offen = offeneAenderungen(n);
+    let klasse = 'ok', text = `✓ ${formatZeitKurz(s.ok)}`;
+    if (fehler[n]) { klasse = 'fehler'; text = '⚠ Fehler'; }
+    else if (s.laeuft) { klasse = 'laeuft'; text = '⟳ läuft…'; }
+    else if (offen) { klasse = 'offen'; text = `⏳ ${offen} offen`; }
+    else if (!s.ok) { klasse = 'offen'; text = 'noch nicht abgeglichen'; }
+    return `<div class="sync-zeile"><span class="sync-name">${escHtml(_syncBereiche[n].label)}</span><span class="sync-wert ${klasse}">${text}</span></div>`;
+  });
+  const gegessenOffen = LS.get('ff_gegessen_offen', []).length;
+  if (getSheetId('vorrat')) {
+    zeilen.push(`<div class="sync-zeile"><span class="sync-name">Gegessen</span><span class="sync-wert ${fehler.gegessen ? 'fehler' : gegessenOffen ? 'offen' : 'ok'}">${fehler.gegessen ? '⚠ Fehler' : gegessenOffen ? `⏳ ${gegessenOffen} offen` : '✓'}</span></div>`);
+  }
+  document.getElementById('syncBereiche').innerHTML = zeilen.length
+    ? zeilen.join('')
+    : '<div class="sync-leer">Noch kein Google Sheet verbunden.</div>';
+
+  const log = LS.get('ff_fehlerlog', []);
+  const symbol = { fehler: '⚠', konflikt: '⇄', info: 'ℹ' };
+  document.getElementById('syncLog').innerHTML = log.length
+    ? log.slice(0, 50).map(e => `<div class="sync-log-eintrag ${e.art}">
+        <span class="sync-log-zeit">${formatZeitKurz(e.zeit)}</span>
+        <span class="sync-log-text">${symbol[e.art] || '•'} <b>${escHtml(SYNC_LABEL[e.bereich] || e.bereich)}:</b> ${escHtml(e.text)}${e.anzahl > 1 ? ` <i>(${e.anzahl}×)</i>` : ''}</span>
+      </div>`).join('')
+    : '<div class="sync-leer">Keine Meldungen.</div>';
+  document.getElementById('syncVersion').textContent = `FamilyFlow ${FF_APP_VERSION} · FF-CORE ${FF_CORE_VERSION}`;
+}
+function setupSyncPanel() {
+  document.getElementById('syncJetztBtn').onclick = async () => {
+    if (!(await stelleGoogleTokenSicher())) {
+      showToast('Google-Anmeldung nötig – bitte bei Google auf "Verbinden".');
+      return;
+    }
+    showToast('Synchronisiere…');
+    await syncSheets();
+    aktualisiereEinkaufslisteGegenVorrat();
+    refreshAllViews();
+    renderFamilie();
+    showToast(Object.keys(getSyncOffen()).length ? 'Teilweise übertragen – siehe Fehlerlog.' : 'Alles synchron ✓');
+  };
+  document.getElementById('syncLogKopierenBtn').onclick = async () => {
+    const log = LS.get('ff_fehlerlog', []);
+    const text = [`FamilyFlow ${FF_APP_VERSION} · FF-CORE ${FF_CORE_VERSION}`,
+      ...log.map(e => `${e.zeit} [${e.art}] ${SYNC_LABEL[e.bereich] || e.bereich}: ${e.text}${e.anzahl > 1 ? ` (${e.anzahl}×)` : ''}`)].join('\n');
+    try { await navigator.clipboard.writeText(text); showToast('Fehlerlog kopiert ✓'); }
+    catch (e) { showToast('Kopieren nicht möglich.'); }
+  };
+  document.getElementById('syncLogLeerenBtn').onclick = () => {
+    if (!confirm('Fehlerlog leeren?')) return;
+    LS.set('ff_fehlerlog', []);
+    renderSyncPanel();
+  };
+}
+/* ===== ENDE FF-CORE · SEKTION: Sync-Schicht ===== */
+
+// ── VORRAT ↔ SHEETS: Anmeldung bei der Sync-Schicht ───────────
+registriereSyncBereich('vorrat', {
+  label: 'Vorrat',
+  sheetId: () => getSheetId('vorrat'),
+  tab: 'Vorrat',
+  spalten: VORRAT_SHEET_SPALTEN,
+  lesen: () => LS.get('ff_vorrat', []),
+  schreiben: (items) => LS.set('ff_vorrat', items),
+  zuZeile: vorratItemZuZeile,
+  vonZeile: zeileZuVorratItem,
+  titel: (v) => v.title,
+  idPraefix: 'vr_',
+  nachAbgleich: (items) => {
+    items.forEach(merkeVorratImKatalog);
+    // Brot-Zeile aus dem Sheet in die Brotvorrat-Karte übernehmen
+    const brot = items.find(istBrotEintrag);
+    if (brot) {
+      const b = state.brotvorrat;
+      if (b.bestand !== brot.menge || b.letztGebacken !== brot.angelegtAm) {
+        save('brotvorrat', { ...b, bestand: brot.menge, letztGebacken: brot.angelegtAm,
+          geaendertAm: Date.parse(brot.zuletztGeaendert) || Date.now() });
+      }
+    }
+  },
+});
+
+function ladeVorratVonSheets()    { return synchronisiereBereich('vorrat'); }
+function schreibeVorratZuSheets() { return meldeAenderung('vorrat'); }
 
 // ── WARTUNG ↔ SHEETS ───────────────────────────────────────────
 function wartungItemZuZeile(w) {
@@ -7409,28 +7940,22 @@ function sortiereHistorie(liste) {
   return [...new Set((liste || []).filter(Boolean))].sort((a, b) => b.localeCompare(a));
 }
 
-async function ladeWartungVonSheets() {
-  try {
-    const rows = await ladeSheetTab('wartung', 'Wartung');
-    if (rows === null) return;
-    const datenZeilen = rows.slice(1);
-    const wartung = datenZeilen.map(zeileZuWartungItem).filter(Boolean);
-    const lokal = LS.get('ff_wartung', []);
-    if (!(await darfSheetStandUebernehmen('wartung', wartung.length, lokal.length, schreibeWartungZuSheets))) return;
-    LS.set('ff_wartung', wartung);
-    merkeSheetsFehler('wartung', null);
-    wartung.forEach(merkeWartungImKatalog);
-  } catch (err) {
-    console.error('Wartung von Sheets laden fehlgeschlagen:', err);
-    showToast(`Wartung: ${err.message}`, 8000);
-    merkeSheetsFehler('wartung', err.message);
-  }
-}
+registriereSyncBereich('wartung', {
+  label: 'Wartung',
+  sheetId: () => getSheetId('wartung'),
+  tab: 'Wartung',
+  spalten: WARTUNG_SHEET_SPALTEN,
+  lesen: () => LS.get('ff_wartung', []),
+  schreiben: (items) => LS.set('ff_wartung', items),
+  zuZeile: wartungItemZuZeile,
+  vonZeile: zeileZuWartungItem,
+  titel: (w) => [w.geraet, w.aufgabe].filter(Boolean).join(' – '),
+  idPraefix: 'wt_',
+  nachAbgleich: (items) => items.forEach(merkeWartungImKatalog),
+});
 
-async function schreibeWartungZuSheets() {
-  return schreibeBereich('wartung', 'wartung', 'Wartung', WARTUNG_SHEET_SPALTEN,
-    () => LS.get('ff_wartung', []).map(wartungItemZuZeile));
-}
+function ladeWartungVonSheets()    { return synchronisiereBereich('wartung'); }
+function schreibeWartungZuSheets() { return meldeAenderung('wartung'); }
 
 // ── REGELN ↔ SHEETS (Tab "Regeln" im Wartung-Sheet) ───────────
 const REGELN_SHEET_SPALTEN = ['ID','Auslöser','Typ','Inhalt','Versatz','ZuletztGeändert'];
@@ -7454,37 +7979,29 @@ function zeileZuRegel(z) {
   };
 }
 
-async function ladeRegelnVonSheets() {
-  try {
-    const rows = await ladeSheetTab('wartung', 'Regeln');
-    if (rows === null) return;
-    const regeln = rows.slice(1).map(zeileZuRegel).filter(Boolean);
-    // Tab neu/leer: bisherige Regeln (lokal oder Standard) übernehmen
-    if (!regeln.length && !LS.get('ff_regeln', null)) LS.set('ff_regeln', getRegeln());
-    if (!(await darfSheetStandUebernehmen('regeln', regeln.length, getRegeln().length, schreibeRegelnZuSheets))) return;
-    LS.set('ff_regeln', regeln);
-    merkeSheetsFehler('regeln', null);
-  } catch (err) {
-    console.error('Regeln von Sheets laden fehlgeschlagen:', err);
-    showToast(`Regeln: ${err.message}`, 8000);
-    merkeSheetsFehler('regeln', err.message);
-  }
-}
+registriereSyncBereich('regeln', {
+  label: 'Regeln',
+  sheetId: () => getSheetId('wartung'),
+  tab: 'Regeln',
+  spalten: REGELN_SHEET_SPALTEN,
+  lesen: () => getRegeln(), // ohne gespeicherte Regeln: Standardregeln
+  schreiben: (items) => LS.set('ff_regeln', items),
+  zuZeile: regelZuZeile,
+  vonZeile: zeileZuRegel,
+  titel: (r) => r.ausloeser,
+  idPraefix: 'rg_',
+});
 
-async function schreibeRegelnZuSheets() {
-  return schreibeBereich('regeln', 'wartung', 'Regeln', REGELN_SHEET_SPALTEN,
-    () => getRegeln().map(regelZuZeile));
-}
+function ladeRegelnVonSheets()    { return synchronisiereBereich('regeln'); }
+function schreibeRegelnZuSheets() { return meldeAenderung('regeln'); }
 
-// Lädt beim Verbinden/App-Start BEIDE Tabs einmalig.
+// Gleicht beim Verbinden/App-Start/↻ alle Bereiche ab und reicht offene
+// Änderungen nach. Wartung vor Regeln (legt ggf. den Tab "Regeln" an).
 async function syncSheets() {
   if (!isSheetsConnected()) return;
   const jobs = [];
   if (isSheetsConnected('vorrat'))  jobs.push(ladeVorratVonSheets(), ladeGegessenVonSheets());
-  if (isSheetsConnected('wartung')) {
-    // Wartung zuerst, danach Regeln (legt ggf. den Tab "Regeln" an)
-    jobs.push(ladeWartungVonSheets().then(ladeRegelnVonSheets));
-  }
+  if (isSheetsConnected('wartung')) jobs.push(ladeWartungVonSheets().then(ladeRegelnVonSheets));
   await Promise.all(jobs);
 }
 
@@ -7899,11 +8416,12 @@ function sendeGegessenWarteschlange() {
 
 // Offene Haken im Sync-Status unter Familie anzeigen
 function aktualisiereGegessenStatus() {
-  const o = getSyncOffen();
-  if (LS.get('ff_gegessen_offen', []).length) o.gegessen = o.gegessen || Date.now();
-  else delete o.gegessen;
-  LS.set('ff_sync_offen', o);
+  // Alte Markierung aus früheren Versionen aufräumen (Gegessen hat eine
+  // eigene Warteschlange ff_gegessen_offen)
+  const o = ladeOffenFlags();
+  if ('gegessen' in o) { delete o.gegessen; LS.set('ff_sync_offen', o); }
   renderConnectionsSicher();
+  renderSyncPanelSicher();
 }
 
 // Haken beider Personen aus dem Sheet holen und mit dem lokalen Stand
