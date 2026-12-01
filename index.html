@@ -1146,6 +1146,10 @@ button { cursor: pointer; border: none; background: none; font: inherit; }
 .sync-log-text { min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
 .sync-leer { font-size: 0.8rem; color: var(--muted); padding: 6px 0; }
 .sync-version { margin-top: 8px; font-size: 0.7rem; color: var(--muted); text-align: right; }
+/* ===== STAMMDATEN ===== */
+.sd-text { font-size: 0.82rem; line-height: 1.45; color: var(--ink); margin: 2px 0 12px; }
+.sd-hinweis { color: var(--muted); margin-top: 12px; }
+a.sd-link { display: inline-flex; align-items: center; text-decoration: none; }
 .connect-btn {
   background: var(--forest);
   color: var(--cream);
@@ -1869,6 +1873,12 @@ select.modal-input { background: #fff; }
         <div class="sync-version" id="syncVersion"></div>
       </div>
 
+      <!-- STAMMDATEN (FF-CORE) -->
+      <div class="card" id="stammdatenKarte">
+        <div class="card-label">Stammdaten</div>
+        <div id="stammdatenInhalt"></div>
+      </div>
+
       <!-- SHEETS SETUP MODAL -->
       <div class="modal-overlay" id="sheetsModal">
         <div class="modal-box">
@@ -2356,7 +2366,16 @@ function schriftFarbe(hex) {
   return (0.299 * r + 0.587 * g + 0.114 * b) > 160 ? '#2b2b2b' : '#fff';
 }
 
-function getPersonen() {
+// Aktive Personen (aus den Stammdaten, sonst lokal). alle=true: auch inaktive.
+function getPersonen({ alle = false } = {}) {
+  if (typeof sdPersonenAktiv === 'function' && sdPersonenAktiv()) {
+    const liste = sdListe('personen').map(sdPersonZuApp);
+    return alle ? liste : liste.filter(p => p.aktiv);
+  }
+  return getPersonenLokal();
+}
+// Bisherige, nur lokal gespeicherte Personenliste
+function getPersonenLokal() {
   const gespeichert = LS.get('ff_personen', null);
   if (gespeichert) {
     // einmalige Umstellung der alten Standardfarben (grün/lila) auf blau/gelb
@@ -2384,7 +2403,7 @@ function getHauptnutzer() {
 function setHauptnutzer(id) { LS.set('ff_hauptnutzer', id); }
 function personInfo(pid) {
   if (pid === 'gemeinsam') return GEMEINSAM;
-  return getPersonen().find(p => p.id === pid) || GEMEINSAM;
+  return getPersonen({ alle: true }).find(p => p.id === pid) || GEMEINSAM;
 }
 
 // Zuordnung Kalender -> Person. Ohne Festlegung: primärer Kalender des
@@ -2441,16 +2460,25 @@ function renderPersonen() {
     const p = getPersonen().find(x => x.id === b.dataset.pid);
     const name = prompt('Name der Person:', p.name);
     if (!name || !name.trim()) return;
-    LS.set('ff_personen', getPersonen().map(x => x.id === p.id ? { ...x, name: name.trim() } : x));
+    if (sdPersonenAktiv()) sdAenderePersonen(l => { const e = l.find(x => normZelle(x.ID) === p.id); if (e) e.Name = name.trim(); });
+    else LS.set('ff_personen', getPersonen().map(x => x.id === p.id ? { ...x, name: name.trim() } : x));
+    renderPersonen();
     renderKalenderAuswahl();
     refreshAllViews();
   }));
   document.getElementById('personNeuBtn').addEventListener('click', () => {
     const name = prompt('Name der neuen Person:');
     if (!name || !name.trim()) return;
-    const liste = getPersonen();
-    liste.push({ id: 'p' + Date.now(), name: name.trim(), farbe: PERSONEN_FARBEN[liste.length % PERSONEN_FARBEN.length] });
-    LS.set('ff_personen', liste);
+    const liste = getPersonen({ alle: true });
+    const neu = { id: 'p' + Date.now(), name: name.trim(), farbe: PERSONEN_FARBEN[liste.length % PERSONEN_FARBEN.length] };
+    if (sdPersonenAktiv()) {
+      sdAenderePersonen(l => l.push({ ID: neu.id, Name: neu.name, 'Kürzel': sdKuerzel(neu.name, [...liste.map(x => x.name), neu.name]),
+        Rolle: '', Geburtstag: '', Farbe: neu.farbe, Aktiv: 'TRUE' }));
+    } else {
+      liste.push(neu);
+      LS.set('ff_personen', liste);
+    }
+    renderPersonen();
     renderKalenderAuswahl();
   });
 }
@@ -5458,6 +5486,7 @@ const BACKUP_AUSGESCHLOSSEN = [
   'ff_trello_creds', 'ff_google_token',          // Zugangsdaten
   'ff_backup_vor_import', 'ff_letztes_backup',   // Sicherungs-Verwaltung selbst
   'ff_sync_offen', 'ff_sheets_fehler',           // gerätebezogener Sync-Zustand
+  'sd_setup_offen',
 ];
 const BACKUP_ERINNERUNG_TAGE = 7;
 
@@ -5467,7 +5496,7 @@ function sammleBackupDaten() {
   const daten = {}, roh = {};
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
-    if (!key || !key.startsWith('ff_') || BACKUP_AUSGESCHLOSSEN.includes(key)) continue;
+    if (!key || !(key.startsWith('ff_') || key.startsWith('sd_')) || BACKUP_AUSGESCHLOSSEN.includes(key)) continue;
     if (key.startsWith('ff_sync_') || key === 'ff_fehlerlog') continue; // gerätebezogen
     const wert = localStorage.getItem(key);
     try { daten[key] = JSON.parse(wert); } catch (e) { roh[key] = wert; }
@@ -5565,14 +5594,14 @@ function stelleBackupDatenWieder(daten, roh) {
   const zuLoeschen = [];
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
-    if (key && key.startsWith('ff_') && !behalten.has(key)) zuLoeschen.push(key);
+    if (key && (key.startsWith('ff_') || key.startsWith('sd_')) && !behalten.has(key)) zuLoeschen.push(key);
   }
   zuLoeschen.forEach(k => localStorage.removeItem(k));
   Object.entries(daten).forEach(([k, v]) => {
-    if (k.startsWith('ff_') && !BACKUP_AUSGESCHLOSSEN.includes(k)) localStorage.setItem(k, JSON.stringify(v));
+    if ((k.startsWith('ff_') || k.startsWith('sd_')) && !BACKUP_AUSGESCHLOSSEN.includes(k)) localStorage.setItem(k, JSON.stringify(v));
   });
   Object.entries(roh).forEach(([k, v]) => {
-    if (k.startsWith('ff_') && !BACKUP_AUSGESCHLOSSEN.includes(k)) localStorage.setItem(k, v);
+    if ((k.startsWith('ff_') || k.startsWith('sd_')) && !BACKUP_AUSGESCHLOSSEN.includes(k)) localStorage.setItem(k, v);
   });
 }
 
@@ -5690,6 +5719,7 @@ function setupLagerortPaare() {
 function renderFamilie() {
   renderConnections();
   renderSyncPanel();
+  renderStammdatenKarte();
   renderBackupStatus();
   renderLagerortPaare();
 
@@ -6153,6 +6183,7 @@ function setupSheetsModal() {
     if (!vorratId && !wartungId) { showToast('Bitte mindestens ein Sheet angeben.'); return; }
 
     saveSheetsConfig({ vorratId, wartungId });
+    sdSetzeKonfig({ VorratSheetID: vorratId || '', WartungSheetID: wartungId || '' });
     // Tab-Namen neu ermitteln, falls sich ein Sheet geändert hat
     Object.keys(_tabNameCache).forEach(k => delete _tabNameCache[k]);
     document.getElementById('sheetsModal').classList.remove('open');
@@ -6440,6 +6471,7 @@ function init() {
   setupRegelModal();
   setupBackup();
   setupSyncPanel();
+  pruefeEinrichtungslink();
   setupLagerortPaare();
   setupVorschlagModal();
   setupGerichtAuswahlModal();
@@ -6466,7 +6498,7 @@ function init() {
   // Reihenfolge wichtig: ERST Vorrat aus Sheets laden, DANN Trello syncen --
   // sonst wird die Einkaufsliste gegen einen veralteten Vorrat abgeglichen.
   (async () => {
-    if (isSheetsConnected()) await syncSheets();
+    if (isSheetsConnected() || (sdSheetId() && isGoogleConnected())) await syncSheets();
     if (getTrelloCreds()?.boardId) await syncTrello();
     refreshAllViews();
   })();
@@ -6776,6 +6808,8 @@ function disconnectGoogle() {
 async function onGoogleConnected() {
   showToast('Google verbunden ✓');
   renderFamilie();
+  const setupOffen = LS.get('sd_setup_offen', null);
+  if (setupOffen) await verbindeStammdatenSheet(setupOffen);
   await Promise.all([syncGoogleCalendar(), syncGoogleTasks(), syncSheets()]);
   aktualisiereEinkaufslisteGegenVorrat();
   renderFamilie();
@@ -7121,17 +7155,19 @@ function merkeSheetsFehler(bereich, text) {
 // Gleichzeitige Anfragen für denselben Tab teilen sich EIN Ergebnis (sonst
 // könnten zwei Aufrufe denselben neuen Tab doppelt anlegen wollen).
 const _tabNameLaeuft = {};
-function ermittleTabName(spreadsheetId, bevorzugt) {
+// exakt = true: Tab muss genau so heißen, sonst wird er angelegt (kein
+// Ausweichen auf den ersten Tab).
+function ermittleTabName(spreadsheetId, bevorzugt, exakt = false) {
   const cacheKey = spreadsheetId + '|' + bevorzugt;
   if (_tabNameCache[cacheKey]) return Promise.resolve(_tabNameCache[cacheKey]);
   if (!_tabNameLaeuft[cacheKey]) {
-    _tabNameLaeuft[cacheKey] = ermittleTabNameIntern(spreadsheetId, bevorzugt)
+    _tabNameLaeuft[cacheKey] = ermittleTabNameIntern(spreadsheetId, bevorzugt, exakt)
       .finally(() => { delete _tabNameLaeuft[cacheKey]; });
   }
   return _tabNameLaeuft[cacheKey];
 }
 
-async function ermittleTabNameIntern(spreadsheetId, bevorzugt) {
+async function ermittleTabNameIntern(spreadsheetId, bevorzugt, exakt = false) {
   const cacheKey = spreadsheetId + '|' + bevorzugt;
 
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties.title`;
@@ -7141,12 +7177,12 @@ async function ermittleTabNameIntern(spreadsheetId, bevorzugt) {
   const titel = (data.sheets || []).map(s => s.properties.title);
   if (!titel.length) throw new Error('Spreadsheet hat keine Tabs.');
 
-  const exakt = titel.find(t => t.trim().toLowerCase() === bevorzugt.toLowerCase());
-  if (exakt) { _tabNameCache[cacheKey] = exakt; return exakt; }
+  const treffer = titel.find(t => t.trim().toLowerCase() === bevorzugt.toLowerCase());
+  if (treffer) { _tabNameCache[cacheKey] = treffer; return treffer; }
 
   // "Regeln" ist ein fester Zusatz-Tab: NIE auf einen anderen Tab ausweichen
   // (sonst würden die Wartungsdaten überschrieben), sondern neu anlegen.
-  if (TABS_NUR_EXAKT.includes(bevorzugt)) {
+  if (exakt || TABS_NUR_EXAKT.includes(bevorzugt)) {
     await legeSheetTabAn(spreadsheetId, bevorzugt);
     _tabNameCache[cacheKey] = bevorzugt;
     return bevorzugt;
@@ -7336,8 +7372,8 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
 //                                     stehende Zeilen bleiben erhalten
 //  • Sheet leer, lokal Daten        → lokaler Stand wird hochgeladen
 //  • sonst                          → Sheet-Stand wird übernommen
-const FF_CORE_VERSION = '1.0';
-const FF_APP_VERSION  = '1.1.0';
+const FF_CORE_VERSION = '1.1';
+const FF_APP_VERSION  = '1.2.0';
 
 // ── FEHLERLOG ─────────────────────────────────────────────────
 // art: 'fehler' | 'konflikt' | 'info'
@@ -7382,12 +7418,16 @@ window.addEventListener('unhandledrejection', (e) => {
 //   vonZeile:    ([werte]) => item | null
 //   titel:       (item) => 'Text'               (optional, für Meldungen)
 //   idPraefix:   'vr_'                          (optional, für Zeilen ohne ID)
+//   idSpalte:    'ID'                           (optional, z.B. 'Schlüssel')
+//   tabExakt:    true                           (optional: Tab nie ersetzen)
+//   gruppe:      'Stammdaten'                   (optional: Sammelzeile in der Anzeige)
 //   nachAbgleich:(items) => void                (optional)
 // }
 const _syncBereiche = {};
 function registriereSyncBereich(name, cfg) {
-  if (cfg.spalten.indexOf('ID') < 0 || cfg.spalten.indexOf('ZuletztGeändert') < 0) {
-    throw new Error(`Sync-Bereich ${name}: Spalten "ID" und "ZuletztGeändert" sind Pflicht.`);
+  cfg.idSpalte = cfg.idSpalte || 'ID';
+  if (cfg.spalten.indexOf(cfg.idSpalte) < 0 || cfg.spalten.indexOf('ZuletztGeändert') < 0) {
+    throw new Error(`Sync-Bereich ${name}: Spalten "${cfg.idSpalte}" und "ZuletztGeändert" sind Pflicht.`);
   }
   _syncBereiche[name] = cfg;
   SYNC_LABEL[name] = cfg.label;
@@ -7516,7 +7556,7 @@ function erfasseLokaleAenderungen(name) {
   // nichts als gelöscht (Zeilen, die nur im Sheet stehen, bleiben erhalten).
   const ohneBasis = !ladeSyncBasis(name);
   const basis = ladeSyncBasis(name) || {};
-  const idIdx = cfg.spalten.indexOf('ID'), tsIdx = cfg.spalten.indexOf('ZuletztGeändert');
+  const idIdx = cfg.spalten.indexOf(cfg.idSpalte), tsIdx = cfg.spalten.indexOf('ZuletztGeändert');
   const q = ladeSyncQueue(name);
   const jetzt = new Date().toISOString();
   const gesehen = new Set();
@@ -7570,6 +7610,14 @@ async function _synchronisiere(name) {
   const spreadsheetId = cfg?.sheetId();
   if (!spreadsheetId) return false;
 
+  // Anderes Sheet als beim letzten Abgleich? Dann gilt der alte
+  // Abgleichstand nicht mehr (Übergangsregeln wie beim ersten Mal).
+  const sheetMerker = LS.get(syncKey('sheet', name), null);
+  if (sheetMerker && sheetMerker !== spreadsheetId) {
+    localStorage.removeItem(syncKey('basis', name));
+    localStorage.removeItem(syncKey('q', name));
+  }
+
   erfasseLokaleAenderungen(name);
   if (!(await stelleGoogleTokenSicher())) {
     if (offeneAenderungen(name)) {
@@ -7581,13 +7629,13 @@ async function _synchronisiere(name) {
   }
 
   const n = cfg.spalten.length;
-  const idIdx = cfg.spalten.indexOf('ID'), tsIdx = cfg.spalten.indexOf('ZuletztGeändert');
+  const idIdx = cfg.spalten.indexOf(cfg.idSpalte), tsIdx = cfg.spalten.indexOf('ZuletztGeändert');
   const titelVon = (item, zeile) => (item && cfg.titel ? cfg.titel(item) : normZelle(zeile?.[1])) || '(ohne Titel)';
   const lokalSignatur = () => cfg.lesen().map(i => zeilenHash(auffuellen(cfg.zuZeile(i), n), tsIdx)).join('\n');
 
   try {
     setzeSyncStatus(name, { laeuft: true });
-    const tab = await ermittleTabName(spreadsheetId, cfg.tab);
+    const tab = await ermittleTabName(spreadsheetId, cfg.tab, !!cfg.tabExakt);
     const roh = await sheetsLeseTab(spreadsheetId, tab);
 
     // Lokale Änderungen, die während des Lesens passiert sind, einbeziehen
@@ -7738,6 +7786,7 @@ async function _synchronisiere(name) {
     });
     cfg.schreiben(items);
     LS.set(syncKey('basis', name), neueBasis);
+    LS.set(syncKey('sheet', name), spreadsheetId);
     localStorage.removeItem(syncKey('q', name));
     setzeOffenFlag(name, false);
     setzeSyncStatus(name, { ok: new Date().toISOString(), offline: false, laeuft: false, geschrieben: mussSchreiben, zeilen: items.length });
@@ -7792,7 +7841,7 @@ function vergesseSyncStand() {
   const weg = [];
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
-    if (k && (k.startsWith('ff_sync_basis_') || k.startsWith('ff_sync_q_'))) weg.push(k);
+    if (k && (k.startsWith('ff_sync_basis_') || k.startsWith('ff_sync_q_') || k.startsWith('ff_sync_sheet_'))) weg.push(k);
   }
   weg.forEach(k => localStorage.removeItem(k));
 }
@@ -7818,16 +7867,25 @@ function renderSyncPanel() {
   if (!el) return;
   const status = getSyncStatus();
   const fehler = LS.get('ff_sheets_fehler', {});
-  const bereiche = Object.keys(_syncBereiche).filter(n => _syncBereiche[n].sheetId());
-  const zeilen = bereiche.map(n => {
-    const s = status[n] || {};
-    const offen = offeneAenderungen(n);
-    let klasse = 'ok', text = `✓ ${formatZeitKurz(s.ok)}`;
-    if (fehler[n]) { klasse = 'fehler'; text = '⚠ Fehler'; }
-    else if (s.laeuft) { klasse = 'laeuft'; text = '⟳ läuft…'; }
+  // Bereiche mit "gruppe" (z.B. Stammdaten) werden zu einer Zeile zusammengefasst
+  const eintraege = [];
+  Object.keys(_syncBereiche).filter(n => _syncBereiche[n].sheetId()).forEach(n => {
+    const g = _syncBereiche[n].gruppe;
+    const vorhanden = g && eintraege.find(e => e.label === g);
+    if (vorhanden) vorhanden.namen.push(n);
+    else eintraege.push({ label: g || _syncBereiche[n].label, namen: [n] });
+  });
+  const zeilen = eintraege.map(({ label, namen }) => {
+    const st = namen.map(n => status[n] || {});
+    const offen = namen.reduce((sum, n) => sum + offeneAenderungen(n), 0);
+    const okZeiten = st.map(s => s.ok);
+    const ok = okZeiten.every(Boolean) ? okZeiten.sort()[0] : null;
+    let klasse = 'ok', text = `✓ ${formatZeitKurz(ok)}`;
+    if (namen.some(n => fehler[n])) { klasse = 'fehler'; text = '⚠ Fehler'; }
+    else if (st.some(s => s.laeuft)) { klasse = 'laeuft'; text = '⟳ läuft…'; }
     else if (offen) { klasse = 'offen'; text = `⏳ ${offen} offen`; }
-    else if (!s.ok) { klasse = 'offen'; text = 'noch nicht abgeglichen'; }
-    return `<div class="sync-zeile"><span class="sync-name">${escHtml(_syncBereiche[n].label)}</span><span class="sync-wert ${klasse}">${text}</span></div>`;
+    else if (!ok) { klasse = 'offen'; text = 'noch nicht abgeglichen'; }
+    return `<div class="sync-zeile"><span class="sync-name">${escHtml(label)}</span><span class="sync-wert ${klasse}">${text}</span></div>`;
   });
   const gegessenOffen = LS.get('ff_gegessen_offen', []).length;
   if (getSheetId('vorrat')) {
@@ -7874,6 +7932,332 @@ function setupSyncPanel() {
   };
 }
 /* ===== ENDE FF-CORE · SEKTION: Sync-Schicht ===== */
+
+/* ===== FF-CORE v1.1 · SEKTION: Stammdaten ===== */
+// ══════════════════════════════════════════════════════════════
+// Zentrales Sheet "Stammdaten" für FamilyFlow und Posteingang. Jeder Tab ist
+// ein eigener Sync-Bereich (sd_<tab>) und liegt lokal unter localStorage
+// "sd_<tab>" als Liste von Objekten, deren Schlüssel genau die
+// Spaltennamen sind ({ ID, Name, Kürzel, … }). Gelöscht wird nie, sondern
+// Aktiv = FALSE gesetzt.
+// Die ID des Stammdaten-Sheets steht in sd_config.stammdatenId, alle
+// übrigen IDs im Tab "Konfiguration".
+const SD_TABS = {
+  konfiguration: { tab: 'Konfiguration', idSpalte: 'Schlüssel', spalten: ['Schlüssel', 'Wert', 'ZuletztGeändert'] },
+  personen:      { tab: 'Personen',      spalten: ['ID', 'Name', 'Kürzel', 'Rolle', 'Geburtstag', 'Farbe', 'Aktiv', 'ZuletztGeändert'] },
+  partner:       { tab: 'Partner',       spalten: ['ID', 'Name', 'Typ', 'Suchbegriffe', 'StandardTyp', 'StandardPersonID', 'StandardKalenderID', 'Aktiv', 'ZuletztGeändert'] },
+  kalender:      { tab: 'Kalender',      spalten: ['ID', 'Bezeichnung', 'GoogleKalenderID', 'Verwendung', 'Standard', 'ZuletztGeändert'] },
+  lagerorte:     { tab: 'Lagerorte',     spalten: ['ID', 'Name', 'Sortierung', 'Aktiv', 'ZuletztGeändert'] },
+  auswahllisten: { tab: 'Auswahllisten', spalten: ['ID', 'Liste', 'Wert', 'Sortierung', 'Aktiv', 'ZuletztGeändert'] },
+  vorgaben:      { tab: 'Vorgaben',      spalten: ['ID', 'MerkmalTyp', 'Merkmal', 'ZielTyp', 'ZielPersonID', 'ZielPartnerID', 'Herkunft', 'Treffer', 'ZuletztBenutzt', 'Aktiv', 'ZuletztGeändert'] },
+  kategorien:    { tab: 'Kategorien',    spalten: ['ID', 'Name', 'Sortierung', 'Aktiv', 'ZuletztGeändert'] }, // vorbereitet, noch ungenutzt (A1)
+};
+const SD_SHEET_TITEL = 'FamilyManager – Stammdaten';
+
+// Startwerte: werden NUR beim Anlegen eines neuen Stammdaten-Sheets
+// hineingeschrieben. Danach gilt ausschließlich, was im Sheet steht.
+const SD_STARTWERTE = {
+  PartnerTyp: ['Kita', 'Schule', 'Verein', 'Versicherung', 'Versorger', 'Arzt', 'Behörde', 'Handwerker', 'Händler', 'Privat', 'Sonstiges'],
+  EingangTyp: ['Termin', 'Zahlung', 'Besorgung', 'Geburtstag', 'Info'],
+  Stichworte: {
+    Zahlung:    ['Rechnung', 'Mahnung', 'Zahlungserinnerung', 'zahlbar', 'Überweisung', 'Lastschrift', 'Beitrag', 'Gesamtbetrag', 'Rechnungsbetrag'],
+    Besorgung:  ['mitbringen', 'besorgen', 'bitte mitgeben', 'kaufen', 'Kostüm', 'Bastelmaterial'],
+    Geburtstag: ['Geburtstag', 'Einladung', 'Kindergeburtstag', 'Geburtstagsfeier'],
+    Termin:     ['Termin', 'Elternabend', 'Elterngespräch', 'Fest', 'Feier', 'Ausflug', 'Aufführung', 'Sprechstunde', 'Untersuchung', 'Impfung'],
+  },
+};
+
+const sdKey = (name) => 'sd_' + name;
+function sdSheetId() { return LS.get('sd_config', {})?.stammdatenId || null; }
+function sdListe(name) { return LS.get(sdKey(name), []); }
+function sdIstAktiv(eintrag) { return normZelle(eintrag?.Aktiv).toUpperCase() !== 'FALSE'; }
+function sdAktive(name) { return sdListe(name).filter(sdIstAktiv); }
+
+// Alle Tabs bei der Sync-Schicht anmelden
+Object.entries(SD_TABS).forEach(([name, t]) => {
+  const tsIdx = t.spalten.indexOf('ZuletztGeändert');
+  registriereSyncBereich('sd_' + name, {
+    label: t.tab,
+    gruppe: 'Stammdaten',
+    sheetId: sdSheetId,
+    tab: t.tab,
+    tabExakt: true,
+    idSpalte: t.idSpalte || 'ID',
+    spalten: t.spalten,
+    idPraefix: name.slice(0, 2) + '_',
+    lesen: () => sdListe(name),
+    schreiben: (items) => LS.set(sdKey(name), items),
+    zuZeile: (o) => t.spalten.map((sp, i) => (i === tsIdx ? '' : (o[sp] ?? ''))),
+    vonZeile: (z) => {
+      const o = {};
+      t.spalten.forEach((sp, i) => { o[sp] = z[i] ?? ''; });
+      return normZelle(o[t.idSpalte || 'ID']) ? o : null;
+    },
+    titel: (o) => normZelle(o.Name || o.Bezeichnung || o.Merkmal || o.Wert || o.Schlüssel || o.ID),
+    nachAbgleich: name === 'konfiguration' ? uebernehmeKonfiguration : undefined,
+  });
+});
+const SD_BEREICHE = Object.keys(SD_TABS).map(n => 'sd_' + n);
+
+function synchronisiereStammdaten() {
+  if (!sdSheetId()) return Promise.resolve();
+  // Konfiguration zuerst (kann Vorrat-/Wartung-Sheet setzen), dann der Rest
+  return synchronisiereBereich('sd_konfiguration')
+    .then(() => Promise.all(SD_BEREICHE.filter(b => b !== 'sd_konfiguration').map(b => synchronisiereBereich(b))));
+}
+
+// ── KONFIGURATION ─────────────────────────────────────────────
+function sdKonfig(schluessel) {
+  const e = sdListe('konfiguration').find(k => normZelle(k['Schlüssel']) === schluessel);
+  return e ? normZelle(e.Wert) || null : null;
+}
+function sdSetzeKonfig(werte) { // { Schlüssel: Wert, … }
+  if (!sdSheetId()) return;
+  const liste = sdListe('konfiguration');
+  let geaendert = false;
+  Object.entries(werte).forEach(([k, w]) => {
+    const wert = w ?? '';
+    const e = liste.find(x => normZelle(x['Schlüssel']) === k);
+    if (e) { if (normZelle(e.Wert) !== normZelle(wert)) { e.Wert = wert; geaendert = true; } }
+    else if (wert !== '') { liste.push({ 'Schlüssel': k, Wert: wert }); geaendert = true; }
+  });
+  if (geaendert) { LS.set(sdKey('konfiguration'), liste); meldeAenderung('sd_konfiguration'); }
+}
+
+// Nach dem Abgleich: Sheet-IDs aus der Konfiguration übernehmen. So richtet
+// der Einrichtungslink auf dem zweiten Gerät auch Vorrat und Wartung ein.
+function uebernehmeKonfiguration() {
+  const vorratId = sdKonfig('VorratSheetID'), wartungId = sdKonfig('WartungSheetID');
+  if (!vorratId && !wartungId) {
+    // Konfiguration noch leer, aber dieses Gerät kennt die Sheets → eintragen
+    if (getSheetId('vorrat') || getSheetId('wartung')) {
+      setTimeout(() => sdSetzeKonfig({ VorratSheetID: getSheetId('vorrat'), WartungSheetID: getSheetId('wartung') }), 0);
+    }
+    return;
+  }
+  const neu = { vorratId: vorratId || getSheetId('vorrat') || null, wartungId: wartungId || getSheetId('wartung') || null };
+  if (neu.vorratId === getSheetId('vorrat') && neu.wartungId === getSheetId('wartung')) return;
+  saveSheetsConfig(neu);
+  Object.keys(_tabNameCache).forEach(k => delete _tabNameCache[k]);
+  ffLog('info', 'sd_konfiguration', 'Vorrat-/Wartung-Sheet aus den Stammdaten übernommen.');
+  setTimeout(async () => {
+    await syncSheets();
+    aktualisiereEinkaufslisteGegenVorrat();
+    refreshAllViews();
+  }, 0);
+}
+
+// ── EINRICHTUNG ───────────────────────────────────────────────
+function sdNeueId(praefix) { return praefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+// Startdaten für ein neues Stammdaten-Sheet (lokal), inkl. Übernahme der
+// bisherigen Personenliste mit gleicher ID und Farbe.
+function sdStartdaten() {
+  const personen = getPersonenLokal().map((p, i) => ({
+    ID: p.id, Name: p.name, 'Kürzel': sdKuerzel(p.name, getPersonenLokal().map(x => x.name)),
+    Rolle: i < 2 ? 'Elternteil' : '', Geburtstag: '', Farbe: p.farbe || '', Aktiv: 'TRUE',
+  }));
+  const auswahl = [];
+  ['PartnerTyp', 'EingangTyp'].forEach(liste => SD_STARTWERTE[liste].forEach((wert, i) =>
+    auswahl.push({ ID: sdNeueId('al_'), Liste: liste, Wert: wert, Sortierung: i + 1, Aktiv: 'TRUE' })));
+  const vorgaben = [];
+  Object.entries(SD_STARTWERTE.Stichworte).forEach(([typ, woerter]) => woerter.forEach(w =>
+    vorgaben.push({ ID: sdNeueId('vg_'), MerkmalTyp: 'Stichwort', Merkmal: w, ZielTyp: typ, ZielPersonID: '', ZielPartnerID: '',
+      Herkunft: 'Vorbelegt', Treffer: 0, ZuletztBenutzt: '', Aktiv: 'TRUE' })));
+  const konfig = [];
+  if (getSheetId('vorrat'))  konfig.push({ 'Schlüssel': 'VorratSheetID',  Wert: getSheetId('vorrat') });
+  if (getSheetId('wartung')) konfig.push({ 'Schlüssel': 'WartungSheetID', Wert: getSheetId('wartung') });
+  return { konfiguration: konfig, personen, partner: [], kalender: [], lagerorte: [], auswahllisten: auswahl, vorgaben, kategorien: [] };
+}
+function sdKuerzel(name, alleNamen) {
+  const n = String(name || '').trim();
+  for (let len = 1; len <= Math.min(3, n.length); len++) {
+    const k = n.slice(0, len).toUpperCase();
+    if (alleNamen.filter(x => String(x).trim().slice(0, len).toUpperCase() === k).length <= 1) return k;
+  }
+  return n.slice(0, 3).toUpperCase();
+}
+
+// Lokalen Stammdaten-Stand + Abgleichstand vergessen (bei Wechsel des Sheets)
+function sdZuruecksetzen() {
+  SD_BEREICHE.forEach(b => {
+    ['basis', 'q', 'sheet'].forEach(art => localStorage.removeItem(syncKey(art, b)));
+    localStorage.removeItem(sdKey(b.slice(3)));
+    setzeOffenFlag(b, false);
+  });
+  const f = LS.get('ff_sheets_fehler', {});
+  SD_BEREICHE.forEach(b => delete f[b]);
+  LS.set('ff_sheets_fehler', f);
+}
+
+async function legeStammdatenSheetAn() {
+  if (!(await stelleGoogleTokenSicher())) { showToast('Bitte zuerst bei Google auf "Verbinden" tippen.'); return false; }
+  showToast('Lege Stammdaten-Sheet an…');
+  try {
+    const res = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        properties: { title: SD_SHEET_TITEL, locale: 'de_DE' },
+        sheets: Object.values(SD_TABS).map(t => ({ properties: { title: t.tab, gridProperties: { frozenRowCount: 1 } } })),
+      }),
+    });
+    await pruefeSheetsAntwort(res);
+    const neu = await res.json();
+    sdZuruecksetzen();
+    const start = sdStartdaten();
+    Object.entries(start).forEach(([name, liste]) => LS.set(sdKey(name), liste));
+    LS.set('sd_config', { stammdatenId: neu.spreadsheetId });
+    ffLog('info', 'sd_konfiguration', 'Neues Stammdaten-Sheet angelegt.');
+    await synchronisiereStammdaten();
+    renderFamilie();
+    refreshAllViews();
+    const fehler = SD_BEREICHE.filter(b => LS.get('ff_sheets_fehler', {})[b]);
+    showToast(fehler.length ? 'Angelegt, aber nicht alles übertragen – siehe Fehlerlog.' : 'Stammdaten-Sheet angelegt ✓', 5000);
+    return true;
+  } catch (err) {
+    ffLog('fehler', 'sd_konfiguration', `Stammdaten-Sheet anlegen: ${err.message}`);
+    showToast(`Anlegen fehlgeschlagen: ${err.message}`, 8000);
+    return false;
+  }
+}
+
+async function verbindeStammdatenSheet(id) {
+  if (!id) return false;
+  if (!(await stelleGoogleTokenSicher())) {
+    LS.set('sd_setup_offen', id);
+    showToast('Bitte zuerst bei Google auf "Verbinden" tippen – danach geht es automatisch weiter.', 6000);
+    renderFamilie();
+    return false;
+  }
+  showToast('Verbinde Stammdaten…');
+  // Erst prüfen, ob es wirklich ein Stammdaten-Sheet ist -- sonst würden
+  // fehlende Tabs in einem fremden Sheet angelegt.
+  try {
+    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}?fields=sheets.properties.title`, {
+      headers: { Authorization: `Bearer ${googleAccessToken.token}` },
+    });
+    await pruefeSheetsAntwort(res);
+    const titel = ((await res.json()).sheets || []).map(x => x.properties.title);
+    if (!titel.includes(SD_TABS.personen.tab) || !titel.includes(SD_TABS.konfiguration.tab)) {
+      throw new Error('Das ist kein Stammdaten-Sheet (Tabs "Personen" und "Konfiguration" fehlen).');
+    }
+  } catch (err) {
+    if (/Kein Zugriff/.test(err.message)) err.message = 'Kein Zugriff – das Stammdaten-Sheet muss in Google erst für dein Konto freigegeben werden.';
+    ffLog('fehler', 'sd_konfiguration', `Stammdaten verbinden: ${err.message}`);
+    showToast(`Verbinden fehlgeschlagen: ${err.message}`, 9000);
+    return false;
+  }
+  const vorher = LS.get('sd_config', null);
+  sdZuruecksetzen();
+  LS.set('sd_config', { stammdatenId: id });
+  await synchronisiereStammdaten();
+  const fehler = SD_BEREICHE.map(b => LS.get('ff_sheets_fehler', {})[b]).find(Boolean);
+  if (fehler || !sdListe('personen').length) {
+    // Zugriff fehlt oder kein Stammdaten-Sheet: Verbindung zurücknehmen
+    sdZuruecksetzen();
+    if (vorher) LS.set('sd_config', vorher); else localStorage.removeItem('sd_config');
+    const text = fehler || 'Das Sheet enthält keine Stammdaten (Tab "Personen" leer).';
+    ffLog('fehler', 'sd_konfiguration', `Stammdaten verbinden: ${text}`);
+    showToast(`Verbinden fehlgeschlagen: ${text}`, 9000);
+    if (vorher) synchronisiereStammdaten();
+    renderFamilie();
+    return false;
+  }
+  localStorage.removeItem('sd_setup_offen');
+  ffLog('info', 'sd_konfiguration', 'Mit vorhandenem Stammdaten-Sheet verbunden.');
+  renderFamilie();
+  refreshAllViews();
+  showToast('Stammdaten verbunden ✓');
+  return true;
+}
+
+// Einrichtungslink: …/index.html?setup=<StammdatenSheetID>
+function einrichtungslink() {
+  return `${location.origin}${location.pathname}?setup=${encodeURIComponent(sdSheetId() || '')}`;
+}
+function pruefeEinrichtungslink() {
+  const id = new URLSearchParams(location.search).get('setup');
+  if (!id) return;
+  history.replaceState(null, '', location.pathname + location.hash);
+  const neu = extrahiereSheetId(id);
+  if (neu === sdSheetId()) { showToast('Stammdaten sind bereits verbunden ✓'); return; }
+  if (sdSheetId() && !confirm('Dieses Gerät ist schon mit anderen Stammdaten verbunden.\nDurch die Stammdaten aus dem Link ersetzen?')) return;
+  LS.set('sd_setup_offen', neu);
+  switchView('familie');
+  showToast('Einrichtungslink erkannt – bitte "Jetzt verbinden" tippen.', 6000);
+}
+
+// ── PERSONEN AUS DEN STAMMDATEN ───────────────────────────────
+// Ist ein Stammdaten-Sheet verbunden, kommen die Personen von dort (für
+// beide Geräte gleich). Sonst wie bisher aus der lokalen Liste.
+function sdPersonenAktiv() { return !!sdSheetId() && sdListe('personen').length > 0; }
+function sdPersonZuApp(p, i) {
+  return { id: normZelle(p.ID), name: normZelle(p.Name), farbe: normZelle(p.Farbe) || PERSONEN_FARBEN[i % PERSONEN_FARBEN.length],
+    kuerzel: normZelle(p['Kürzel']), rolle: normZelle(p.Rolle), aktiv: sdIstAktiv(p) };
+}
+function sdAenderePersonen(fn) { // fn(liste) ändert die Liste direkt
+  const liste = sdListe('personen');
+  fn(liste);
+  LS.set(sdKey('personen'), liste);
+  meldeAenderung('sd_personen');
+}
+/* ===== ENDE FF-CORE · SEKTION: Stammdaten ===== */
+
+// ── STAMMDATEN-KARTE (Familie) ────────────────────────────────
+function renderStammdatenKarte() {
+  const el = document.getElementById('stammdatenInhalt');
+  if (!el) return;
+  const id = sdSheetId();
+  const offen = LS.get('sd_setup_offen', null);
+  if (!id) {
+    el.innerHTML = `
+      <p class="sd-text">${offen
+        ? 'Einrichtungslink erkannt. Zum Abschließen mit Google verbinden und die Stammdaten übernehmen.'
+        : 'Gemeinsame Stammdaten für beide Geräte: Personen, Partner, Kalender, Lagerorte, Auswahllisten und Vorgaben für die Erkennung im Posteingang.'}</p>
+      <div class="backup-aktionen">
+        ${offen ? '<button type="button" class="connect-btn" id="sdSetupOffenBtn">Jetzt verbinden</button>'
+                : '<button type="button" class="connect-btn" id="sdNeuBtn">Neu einrichten</button>'}
+        <button type="button" class="connect-btn secondary" id="sdVerbindenBtn">Vorhandenes verbinden</button>
+      </div>`;
+    document.getElementById('sdNeuBtn')?.addEventListener('click', async () => {
+      if (!confirm('Ein neues Google Sheet "Stammdaten" anlegen?\n\nNur auf dem ERSTEN Gerät nötig. Weitere Geräte bekommen danach einen Einrichtungslink.')) return;
+      await legeStammdatenSheetAn();
+    });
+    document.getElementById('sdSetupOffenBtn')?.addEventListener('click', async () => {
+      if (!isGoogleConnected() && !(await stelleGoogleTokenSicher())) { connectGoogle(); return; }
+      verbindeStammdatenSheet(offen);
+    });
+    document.getElementById('sdVerbindenBtn').addEventListener('click', () => {
+      const eingabe = prompt('Link oder ID des Stammdaten-Sheets:');
+      const sid = extrahiereSheetId(eingabe);
+      if (sid) verbindeStammdatenSheet(sid);
+    });
+    return;
+  }
+  const zaehle = (n) => sdAktive(n).length;
+  const zeilen = [
+    ['Personen', zaehle('personen')], ['Partner', zaehle('partner')], ['Kalender', sdListe('kalender').length],
+    ['Lagerorte', zaehle('lagerorte')], ['Auswahllisten', zaehle('auswahllisten')], ['Vorgaben', zaehle('vorgaben')],
+  ];
+  el.innerHTML = `
+    ${zeilen.map(([t, n]) => `<div class="sync-zeile"><span class="sync-name">${t}</span><span class="sync-wert">${n}</span></div>`).join('')}
+    <p class="sd-text sd-hinweis">Für das zweite Gerät bzw. die zweite Person: Das Sheet einmal in Google freigeben (Sheet öffnen → Teilen → als Bearbeiter), danach den Einrichtungslink schicken und dort öffnen.</p>
+    <div class="backup-aktionen">
+      <button type="button" class="connect-btn" id="sdLinkBtn">Einrichtungslink teilen</button>
+      <a class="connect-btn secondary sd-link" href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(id)}/edit" target="_blank" rel="noopener">Sheet öffnen</a>
+    </div>`;
+  document.getElementById('sdLinkBtn').addEventListener('click', async () => {
+    const url = einrichtungslink();
+    if (navigator.share) {
+      try { await navigator.share({ title: 'FamilyManager einrichten', text: 'Link öffnen, um FamilyManager mit unseren gemeinsamen Daten einzurichten:', url }); return; }
+      catch (e) { if (e.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(url); showToast('Einrichtungslink kopiert ✓'); }
+    catch (e) { prompt('Einrichtungslink kopieren:', url); }
+  });
+}
+
 
 // ── VORRAT ↔ SHEETS: Anmeldung bei der Sync-Schicht ───────────
 registriereSyncBereich('vorrat', {
@@ -7998,6 +8382,7 @@ function schreibeRegelnZuSheets() { return meldeAenderung('regeln'); }
 // Gleicht beim Verbinden/App-Start/↻ alle Bereiche ab und reicht offene
 // Änderungen nach. Wartung vor Regeln (legt ggf. den Tab "Regeln" an).
 async function syncSheets() {
+  if (sdSheetId() && isGoogleConnected()) await synchronisiereStammdaten();
   if (!isSheetsConnected()) return;
   const jobs = [];
   if (isSheetsConnected('vorrat'))  jobs.push(ladeVorratVonSheets(), ladeGegessenVonSheets());
