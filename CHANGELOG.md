@@ -1,5 +1,14 @@
 # Changelog FamilyFlow
 
+## 1.3.0 – 02.12.2026 · Phase S2: Stammdaten-Pflege (FF-CORE 1.2)
+- Neue Ansicht „Stammdaten“ (Familie → Stammdaten → „✎ Stammdaten bearbeiten“ oder Zeile antippen) mit Reitern Personen, Partner, Kalender, Lagerorte, Auswahllisten, Vorgaben.
+- Liste mit Suche, „Inaktive zeigen“, Gruppierung bei Auswahllisten und Vorgaben; Eingabemaske je Reiter, Aktiv-Haken statt Löschen.
+- Auswahlfelder zeigen nur aktive Einträge; ein bereits gesetzter, inzwischen inaktiver Wert bleibt mit „(inaktiv)“ sichtbar.
+- Kalender: Auswahl aus den eigenen Google-Kalendern, genau ein Standardkalender. Tab „Kalender“ um Spalte `Aktiv` ergänzt (wird beim nächsten Abgleich automatisch nachgetragen).
+- Doppelte aktive Einträge werden verhindert; Kürzel für neue Personen automatisch; geänderte vorbelegte Vorgaben werden zu „Manuell“; neue Auswahllisten anlegbar.
+- Sync-Schicht: Fehlt eine Spalte in einer vorhandenen Kopfzeile, bleibt sie leer statt den Wert einer anderen Spalte zu übernehmen.
+- Startnamen ohne Stammdaten neutral („Person 1/2“) – keine Namen mehr im Code.
+
 ## 1.2.0 – 01.12.2026 · Phase S1: Stammdaten-Sheet, Loader & Einrichtungslink (FF-CORE 1.1)
 - Neue Karte „Stammdaten“ unter Familie: „Neu einrichten“ legt das Google Sheet „FamilyManager – Stammdaten“ mit den Tabs Konfiguration, Personen, Partner, Kalender, Lagerorte, Auswahllisten, Vorgaben und Kategorien (vorbereitet) an.
 - Startwerte: Auswahllisten PartnerTyp (11) und EingangTyp (5), 29 Stichwort-Vorgaben für die Erkennung (Zahlung, Besorgung, Geburtstag, Termin). Alles im Sheet änderbar.

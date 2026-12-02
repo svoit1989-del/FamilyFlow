@@ -1147,6 +1147,29 @@ button { cursor: pointer; border: none; background: none; font: inherit; }
 .sync-leer { font-size: 0.8rem; color: var(--muted); padding: 6px 0; }
 .sync-version { margin-top: 8px; font-size: 0.7rem; color: var(--muted); text-align: right; }
 /* ===== STAMMDATEN ===== */
+/* Stammdaten-Pflege */
+.sd-zurueck { align-self: flex-start; background: none; color: var(--green); font-size: 0.9rem; font-weight: 700; padding: 4px 0 0; }
+.sd-werkzeug { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sd-suche { flex: 1 1 180px; margin: 0; }
+.sd-inaktiv-check { margin: 0; white-space: nowrap; }
+.sd-gruppe { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 6px 4px -6px; }
+.sd-karte { padding: 4px 16px; }
+.sd-leer { font-size: 0.85rem; color: var(--muted); }
+.sd-zeile { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: none; padding: 12px 0; border-bottom: 1px solid var(--cream-dim); color: var(--ink); }
+.sd-zeile:last-child { border-bottom: none; }
+.sd-zeile.inaktiv { opacity: 0.5; }
+.sd-zeile-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sd-zeile-haupt { font-size: 0.92rem; font-weight: 700; overflow-wrap: anywhere; }
+.sd-zeile-neben { font-size: 0.75rem; color: var(--muted); overflow-wrap: anywhere; }
+.sd-zeile-pfeil { color: var(--muted); font-size: 1.2rem; }
+.sd-inaktiv-badge { font-size: 0.66rem; font-weight: 700; color: var(--status-mid); background: rgba(200,125,42,0.12); border-radius: 99px; padding: 1px 7px; margin-left: 4px; }
+.sd-feld-hinweis { font-size: 0.72rem; color: var(--muted); margin: -6px 2px 10px; line-height: 1.35; }
+.sd-info { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--muted); padding: 4px 2px; }
+.sd-info b { color: var(--ink); }
+.sd-aktiv { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--cream-dim); }
+.sd-farbe { height: 46px; padding: 4px; }
+.sd-mini-btn { background: none; color: var(--green); font-size: 0.78rem; font-weight: 700; margin: -4px 2px 10px; padding: 0; }
+.sd-klickbar { cursor: pointer; }
 .sd-text { font-size: 0.82rem; line-height: 1.45; color: var(--ink); margin: 2px 0 12px; }
 .sd-hinweis { color: var(--muted); margin-top: 12px; }
 a.sd-link { display: inline-flex; align-items: center; text-decoration: none; }
@@ -1993,6 +2016,32 @@ select.modal-input { background: #fff; }
       <div id="wartungListe"></div>
     </section>
 
+    <!-- STAMMDATEN-PFLEGE (ohne eigenen Navigationsknopf, über Familie) -->
+    <section class="view" id="view-stammdaten">
+      <button type="button" class="sd-zurueck" id="sdZurueckBtn">‹ Zurück</button>
+      <div class="view-header-row">
+        <div class="view-header">Stammdaten</div>
+        <button class="vorschlag-btn" id="sdNeuEintragBtn">+ Neu</button>
+      </div>
+      <div id="sdReiter" class="filter-chips"></div>
+      <div class="sd-werkzeug">
+        <input class="modal-input sd-suche" id="sdSuche" type="search" placeholder="Suchen…" autocomplete="off">
+        <label class="modal-check sd-inaktiv-check"><input type="checkbox" id="sdInaktivZeigen"> <span id="sdInaktivLabel">Inaktive zeigen</span></label>
+      </div>
+      <div id="sdListe"></div>
+    </section>
+
+    <div class="modal-overlay" id="sdModal">
+      <div class="modal-box">
+        <div class="modal-title" id="sdModalTitel"></div>
+        <div id="sdModalFelder"></div>
+        <div class="modal-actions">
+          <button class="modal-btn secondary" id="sdModalAbbrechen">Abbrechen</button>
+          <button class="modal-btn primary" id="sdModalSpeichern">Speichern</button>
+        </div>
+      </div>
+    </div>
+
     <!-- TRELLO SETUP MODAL -->
     <div class="modal-overlay" id="trelloModal">
       <div class="modal-box">
@@ -2391,8 +2440,8 @@ function getPersonenLokal() {
     return neu;
   }
   return LS.get('ff_personen', [
-    { id: 'p1', name: 'Stefan', farbe: PERSONEN_FARBEN[0] },
-    { id: 'p2', name: 'Anja',   farbe: PERSONEN_FARBEN[1] },
+    { id: 'p1', name: 'Person 1', farbe: PERSONEN_FARBEN[0] },
+    { id: 'p2', name: 'Person 2', farbe: PERSONEN_FARBEN[1] },
   ]);
 }
 function getHauptnutzer() {
@@ -6421,7 +6470,8 @@ function switchView(view) {
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   document.getElementById('view-' + view).classList.add('active');
-  document.querySelector(`.nav-btn[data-view="${view}"]`).classList.add('active');
+  const navZiel = view === 'stammdaten' ? 'familie' : view; // Stammdaten gehören zu Familie
+  document.querySelector(`.nav-btn[data-view="${navZiel}"]`)?.classList.add('active');
   state.activeView = view;
 
   if (view === 'kalender') renderKalender();
@@ -6431,6 +6481,7 @@ function switchView(view) {
   if (view === 'vorrat')   renderVorrat();
   if (view === 'wartung')  renderWartung();
   if (view === 'home')     renderHome();
+  if (view === 'stammdaten') renderStammdatenAnsicht();
 
   window.scrollTo(0, 0);
 }
@@ -6447,6 +6498,7 @@ function refreshAllViews() {
     case 'familie':  renderFamilie(); break;
     case 'vorrat':   renderVorrat(); break;
     case 'wartung':  renderWartung(); break;
+    case 'stammdaten': renderStammdatenAnsicht(); break;
   }
 }
 
@@ -6471,6 +6523,7 @@ function init() {
   setupRegelModal();
   setupBackup();
   setupSyncPanel();
+  setupStammdatenAnsicht();
   pruefeEinrichtungslink();
   setupLagerortPaare();
   setupVorschlagModal();
@@ -7338,7 +7391,7 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
   if (schreiben) schreibeVorratZuSheets();
 }
 
-/* ===== FF-CORE v1.0 · SEKTION: Sync-Schicht ===== */
+/* ===== FF-CORE v1.2 · SEKTION: Sync-Schicht ===== */
 // ══════════════════════════════════════════════════════════════
 // Tabellen-agnostische Zeilen-Synchronisation zwischen localStorage und
 // Google Sheets. Wird in FamilyFlow UND (später) posteingang.html identisch
@@ -7372,8 +7425,8 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
 //                                     stehende Zeilen bleiben erhalten
 //  • Sheet leer, lokal Daten        → lokaler Stand wird hochgeladen
 //  • sonst                          → Sheet-Stand wird übernommen
-const FF_CORE_VERSION = '1.1';
-const FF_APP_VERSION  = '1.2.0';
+const FF_CORE_VERSION = '1.2';
+const FF_APP_VERSION  = '1.3.0';
 
 // ── FEHLERLOG ─────────────────────────────────────────────────
 // art: 'fehler' | 'konflikt' | 'info'
@@ -7489,11 +7542,13 @@ function auffuellen(zeile, n) {
   while (z.length < n) z.push('');
   return z;
 }
-// Spalten über die Kopfzeile finden (Groß/klein egal); fehlt eine, gilt
-// ihre Position laut Spaltenliste.
+// Spalten über die Kopfzeile finden (Groß/klein egal). Fehlt eine Spalte
+// in einer vorhandenen Kopfzeile, bleibt sie leer (-1) -- so wird nie der
+// Wert einer anderen Spalte übernommen. Ganz ohne Kopfzeile: Position.
 function spaltenIndex(kopf, spalten) {
   const k = (kopf || []).map(s => normZelle(s).toLowerCase());
-  return spalten.map((s, i) => { const j = k.indexOf(s.toLowerCase()); return j >= 0 ? j : i; });
+  const hatKopf = k.some(Boolean);
+  return spalten.map((s, i) => { const j = k.indexOf(s.toLowerCase()); return j >= 0 ? j : (hatKopf ? -1 : i); });
 }
 
 // Liest einen Tab roh. UNFORMATTED_VALUE: Zahlen kommen als Zahl zurück
@@ -7933,7 +7988,7 @@ function setupSyncPanel() {
 }
 /* ===== ENDE FF-CORE · SEKTION: Sync-Schicht ===== */
 
-/* ===== FF-CORE v1.1 · SEKTION: Stammdaten ===== */
+/* ===== FF-CORE v1.2 · SEKTION: Stammdaten ===== */
 // ══════════════════════════════════════════════════════════════
 // Zentrales Sheet "Stammdaten" für FamilyFlow und Posteingang. Jeder Tab ist
 // ein eigener Sync-Bereich (sd_<tab>) und liegt lokal unter localStorage
@@ -7946,7 +8001,7 @@ const SD_TABS = {
   konfiguration: { tab: 'Konfiguration', idSpalte: 'Schlüssel', spalten: ['Schlüssel', 'Wert', 'ZuletztGeändert'] },
   personen:      { tab: 'Personen',      spalten: ['ID', 'Name', 'Kürzel', 'Rolle', 'Geburtstag', 'Farbe', 'Aktiv', 'ZuletztGeändert'] },
   partner:       { tab: 'Partner',       spalten: ['ID', 'Name', 'Typ', 'Suchbegriffe', 'StandardTyp', 'StandardPersonID', 'StandardKalenderID', 'Aktiv', 'ZuletztGeändert'] },
-  kalender:      { tab: 'Kalender',      spalten: ['ID', 'Bezeichnung', 'GoogleKalenderID', 'Verwendung', 'Standard', 'ZuletztGeändert'] },
+  kalender:      { tab: 'Kalender',      spalten: ['ID', 'Bezeichnung', 'GoogleKalenderID', 'Verwendung', 'Standard', 'Aktiv', 'ZuletztGeändert'] }, // Aktiv ergänzt (S2)
   lagerorte:     { tab: 'Lagerorte',     spalten: ['ID', 'Name', 'Sortierung', 'Aktiv', 'ZuletztGeändert'] },
   auswahllisten: { tab: 'Auswahllisten', spalten: ['ID', 'Liste', 'Wert', 'Sortierung', 'Aktiv', 'ZuletztGeändert'] },
   vorgaben:      { tab: 'Vorgaben',      spalten: ['ID', 'MerkmalTyp', 'Merkmal', 'ZielTyp', 'ZielPersonID', 'ZielPartnerID', 'Herkunft', 'Treffer', 'ZuletztBenutzt', 'Aktiv', 'ZuletztGeändert'] },
@@ -8236,17 +8291,17 @@ function renderStammdatenKarte() {
     return;
   }
   const zaehle = (n) => sdAktive(n).length;
-  const zeilen = [
-    ['Personen', zaehle('personen')], ['Partner', zaehle('partner')], ['Kalender', sdListe('kalender').length],
-    ['Lagerorte', zaehle('lagerorte')], ['Auswahllisten', zaehle('auswahllisten')], ['Vorgaben', zaehle('vorgaben')],
-  ];
+  const zeilen = SD_REITER.map(r => [r, SD_MASKEN[r].titel, zaehle(r)]);
   el.innerHTML = `
-    ${zeilen.map(([t, n]) => `<div class="sync-zeile"><span class="sync-name">${t}</span><span class="sync-wert">${n}</span></div>`).join('')}
+    ${zeilen.map(([r, t, n]) => `<div class="sync-zeile sd-klickbar" data-reiter="${r}"><span class="sync-name">${t}</span><span class="sync-wert">${n} ›</span></div>`).join('')}
     <p class="sd-text sd-hinweis">Für das zweite Gerät bzw. die zweite Person: Das Sheet einmal in Google freigeben (Sheet öffnen → Teilen → als Bearbeiter), danach den Einrichtungslink schicken und dort öffnen.</p>
     <div class="backup-aktionen">
-      <button type="button" class="connect-btn" id="sdLinkBtn">Einrichtungslink teilen</button>
+      <button type="button" class="connect-btn" id="sdBearbeitenBtn">✎ Stammdaten bearbeiten</button>
+      <button type="button" class="connect-btn secondary" id="sdLinkBtn">Einrichtungslink teilen</button>
       <a class="connect-btn secondary sd-link" href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(id)}/edit" target="_blank" rel="noopener">Sheet öffnen</a>
     </div>`;
+  document.getElementById('sdBearbeitenBtn').addEventListener('click', () => oeffneStammdaten());
+  el.querySelectorAll('.sync-zeile[data-reiter]').forEach(z => z.addEventListener('click', () => oeffneStammdaten(z.dataset.reiter)));
   document.getElementById('sdLinkBtn').addEventListener('click', async () => {
     const url = einrichtungslink();
     if (navigator.share) {
@@ -8258,6 +8313,311 @@ function renderStammdatenKarte() {
   });
 }
 
+
+// ── STAMMDATEN-PFLEGE (Ansicht "Stammdaten", erreichbar über Familie) ──
+// Eine gemeinsame Eingabemaske für alle Tabs. Felder je Tab in SD_MASKEN.
+// Gelöscht wird nicht -- "Aktiv" abhaken blendet einen Eintrag aus allen
+// Auswahllisten aus, im Sheet bleibt er stehen.
+const SD_ROLLEN = ['Elternteil', 'Kind', 'Sonstige'];
+const SD_MERKMALTYPEN = ['Stichwort', 'Partner', 'IBAN', 'Domain'];
+const SD_REITER = ['personen', 'partner', 'kalender', 'lagerorte', 'auswahllisten', 'vorgaben'];
+
+// Auswahl-Optionen: nur aktive Einträge (der aktuell gesetzte Wert bleibt
+// immer wählbar, auch wenn er inzwischen inaktiv ist).
+const sdOptPersonen  = () => sdAktive('personen').map(p => ({ wert: normZelle(p.ID), text: normZelle(p.Name) }));
+const sdOptPartner   = () => sdAktive('partner').map(p => ({ wert: normZelle(p.ID), text: normZelle(p.Name) }))
+  .sort((a, b) => a.text.localeCompare(b.text, 'de'));
+const sdOptKalender  = () => sdAktive('kalender').map(k => ({ wert: normZelle(k.ID), text: normZelle(k.Bezeichnung) }));
+const sdOptListe     = (liste) => () => sdAktive('auswahllisten')
+  .filter(a => normZelle(a.Liste) === liste)
+  .sort((a, b) => (Number(a.Sortierung) || 0) - (Number(b.Sortierung) || 0))
+  .map(a => normZelle(a.Wert));
+const sdOptListenNamen = () => [...new Set(['PartnerTyp', 'EingangTyp', ...sdListe('auswahllisten').map(a => normZelle(a.Liste)).filter(Boolean)])];
+function sdOptGoogleKalender() {
+  const liste = LS.get('ff_calendarListCache', []) || [];
+  return liste.map(c => ({ wert: c.id, text: c.name + (c.primary ? ' (Hauptkalender)' : '') }));
+}
+const sdName = (name, id) => normZelle(sdListe(name).find(x => normZelle(x.ID) === normZelle(id))?.[name === 'kalender' ? 'Bezeichnung' : 'Name']) || '';
+
+const SD_MASKEN = {
+  personen: {
+    titel: 'Personen', einzahl: 'Person', idPraefix: 'p',
+    felder: [
+      { sp: 'Name', typ: 'text', pflicht: true },
+      { sp: 'Kürzel', typ: 'text', hinweis: 'Kurzform, z. B. für @Kürzel in Aufgaben' },
+      { sp: 'Rolle', typ: 'select', optionen: () => SD_ROLLEN },
+      { sp: 'Geburtstag', typ: 'datum' },
+      { sp: 'Farbe', typ: 'farbe' },
+    ],
+    eindeutig: [['Name']],
+    anzeige: (p) => ({ haupt: p.Name, neben: [p.Rolle, p['Kürzel'] && '@' + p['Kürzel'], p.Geburtstag && '🎂 ' + p.Geburtstag].filter(Boolean).join(' · '), farbe: p.Farbe }),
+    sortierung: null, // Reihenfolge wie im Sheet
+  },
+  partner: {
+    titel: 'Partner', einzahl: 'Partner', idPraefix: 'pa_',
+    felder: [
+      { sp: 'Name', typ: 'text', pflicht: true },
+      { sp: 'Typ', typ: 'select', optionen: sdOptListe('PartnerTyp') },
+      { sp: 'Suchbegriffe', typ: 'text', hinweis: 'Kommagetrennt: Namensvarianten, E-Mail-Domain, IBAN-Teil, Kundennummer' },
+      { sp: 'StandardTyp', label: 'Standard-Typ im Posteingang', typ: 'select', optionen: sdOptListe('EingangTyp') },
+      { sp: 'StandardPersonID', label: 'Standard-Person', typ: 'select', optionen: sdOptPersonen, anzeigeName: 'personen' },
+      { sp: 'StandardKalenderID', label: 'Standard-Kalender', typ: 'select', optionen: sdOptKalender, anzeigeName: 'kalender' },
+    ],
+    eindeutig: [['Name']],
+    anzeige: (p) => ({ haupt: p.Name, neben: [p.Typ, p.StandardTyp && '→ ' + p.StandardTyp, sdName('personen', p.StandardPersonID)].filter(Boolean).join(' · ') }),
+    sortierung: (a, b) => normZelle(a.Name).localeCompare(normZelle(b.Name), 'de'),
+  },
+  kalender: {
+    titel: 'Kalender', einzahl: 'Kalender', idPraefix: 'ka_',
+    felder: [
+      { sp: 'Bezeichnung', typ: 'text', pflicht: true },
+      { sp: 'GoogleKalenderID', label: 'Google-Kalender', typ: 'select', optionen: sdOptGoogleKalender, pflicht: true, googleKalender: true },
+      { sp: 'Verwendung', typ: 'text', hinweis: 'Wofür? z. B. Familie, Kita, Arzttermine' },
+      { sp: 'Standard', label: 'Standardkalender (wenn Partner/Person keinen vorgibt)', typ: 'check' },
+    ],
+    eindeutig: [['Bezeichnung'], ['GoogleKalenderID']],
+    anzeige: (k) => ({ haupt: k.Bezeichnung + (normZelle(k.Standard).toUpperCase() === 'TRUE' ? ' ⭐' : ''),
+      neben: [k.Verwendung, (sdOptGoogleKalender().find(o => o.wert === normZelle(k.GoogleKalenderID))?.text) || normZelle(k.GoogleKalenderID)].filter(Boolean).join(' · ') }),
+    sortierung: null,
+  },
+  lagerorte: {
+    titel: 'Lagerorte', einzahl: 'Lagerort', idPraefix: 'lo_',
+    felder: [
+      { sp: 'Name', typ: 'text', pflicht: true },
+      { sp: 'Sortierung', typ: 'zahl', hinweis: 'Reihenfolge in Auswahllisten (kleine Zahl = weiter oben)' },
+    ],
+    eindeutig: [['Name']],
+    anzeige: (l) => ({ haupt: l.Name, neben: normZelle(l.Sortierung) ? `Position ${l.Sortierung}` : '' }),
+    sortierung: (a, b) => (Number(a.Sortierung) || 999) - (Number(b.Sortierung) || 999) || normZelle(a.Name).localeCompare(normZelle(b.Name), 'de'),
+  },
+  auswahllisten: {
+    titel: 'Auswahllisten', einzahl: 'Listeneintrag', idPraefix: 'al_',
+    felder: [
+      { sp: 'Liste', typ: 'select', optionen: sdOptListenNamen, pflicht: true, frei: true },
+      { sp: 'Wert', typ: 'text', pflicht: true },
+      { sp: 'Sortierung', typ: 'zahl' },
+    ],
+    eindeutig: [['Liste', 'Wert']],
+    gruppe: (a) => normZelle(a.Liste),
+    anzeige: (a) => ({ haupt: a.Wert, neben: normZelle(a.Sortierung) ? `Position ${a.Sortierung}` : '' }),
+    sortierung: (a, b) => normZelle(a.Liste).localeCompare(normZelle(b.Liste)) || (Number(a.Sortierung) || 999) - (Number(b.Sortierung) || 999),
+  },
+  vorgaben: {
+    titel: 'Vorgaben', einzahl: 'Vorgabe', idPraefix: 'vg_',
+    felder: [
+      { sp: 'MerkmalTyp', label: 'Merkmal-Art', typ: 'select', optionen: () => SD_MERKMALTYPEN, pflicht: true },
+      { sp: 'Merkmal', typ: 'text', pflicht: true, hinweis: 'Stichwort, Partner-Name, IBAN oder E-Mail-Domain' },
+      { sp: 'ZielTyp', label: '→ Typ', typ: 'select', optionen: sdOptListe('EingangTyp') },
+      { sp: 'ZielPersonID', label: '→ Person', typ: 'select', optionen: sdOptPersonen, anzeigeName: 'personen' },
+      { sp: 'ZielPartnerID', label: '→ Partner', typ: 'select', optionen: sdOptPartner, anzeigeName: 'partner' },
+      { sp: 'Herkunft', typ: 'info' },
+      { sp: 'Treffer', typ: 'info' },
+      { sp: 'ZuletztBenutzt', label: 'Zuletzt benutzt', typ: 'info' },
+    ],
+    eindeutig: [['MerkmalTyp', 'Merkmal']],
+    neuWerte: { MerkmalTyp: 'Stichwort', Herkunft: 'Manuell', Treffer: 0 },
+    gruppe: (v) => normZelle(v.ZielTyp) ? '→ ' + normZelle(v.ZielTyp) : '→ (ohne Typ)',
+    anzeige: (v) => ({ haupt: v.Merkmal, neben: [v.MerkmalTyp !== 'Stichwort' && v.MerkmalTyp, sdName('personen', v.ZielPersonID), sdName('partner', v.ZielPartnerID),
+      v.Herkunft, Number(v.Treffer) ? `${v.Treffer}× getroffen` : ''].filter(Boolean).join(' · ') }),
+    sortierung: (a, b) => normZelle(a.ZielTyp).localeCompare(normZelle(b.ZielTyp)) || normZelle(a.Merkmal).localeCompare(normZelle(b.Merkmal), 'de'),
+  },
+};
+
+let _sdReiter = 'personen';
+let _sdEditId = null;
+let _sdVonAnsicht = 'familie';
+
+function oeffneStammdaten(reiter) {
+  if (!sdSheetId()) { showToast('Bitte zuerst Stammdaten einrichten.'); return; }
+  if (reiter) _sdReiter = reiter;
+  _sdVonAnsicht = state.activeView === 'stammdaten' ? _sdVonAnsicht : (state.activeView || 'familie');
+  switchView('stammdaten');
+}
+
+function renderStammdatenAnsicht() {
+  const m = SD_MASKEN[_sdReiter];
+  document.getElementById('sdReiter').innerHTML = SD_REITER.map(r => {
+    const n = sdAktive(r).length;
+    return `<button type="button" class="filter-chip ${r === _sdReiter ? 'aktiv' : ''}" data-reiter="${r}">${SD_MASKEN[r].titel} <span class="filter-chip-badge">${n}</span></button>`;
+  }).join('');
+  document.querySelectorAll('#sdReiter .filter-chip').forEach(b => b.onclick = () => {
+    _sdReiter = b.dataset.reiter;
+    document.getElementById('sdSuche').value = '';
+    renderStammdatenAnsicht();
+  });
+  document.getElementById('sdNeuEintragBtn').textContent = `+ ${m.einzahl}`;
+
+  const zeigeInaktive = document.getElementById('sdInaktivZeigen').checked;
+  const suche = suchKey(document.getElementById('sdSuche').value || '');
+  let liste = sdListe(_sdReiter).filter(e => zeigeInaktive || sdIstAktiv(e));
+  if (suche) liste = liste.filter(e => suchKey(Object.values(e).join(' ')).includes(suche));
+  if (m.sortierung) liste = [...liste].sort(m.sortierung);
+  const inaktivAnzahl = sdListe(_sdReiter).filter(e => !sdIstAktiv(e)).length;
+  document.getElementById('sdInaktivLabel').textContent = `Inaktive zeigen${inaktivAnzahl ? ` (${inaktivAnzahl})` : ''}`;
+
+  const el = document.getElementById('sdListe');
+  if (!liste.length) {
+    el.innerHTML = `<div class="card sd-leer">${suche ? 'Nichts gefunden.' : `Noch keine Einträge. Mit „+ ${m.einzahl}“ anlegen.`}</div>`;
+    return;
+  }
+  let html = '', letzteGruppe = null;
+  liste.forEach(e => {
+    if (m.gruppe) {
+      const g = m.gruppe(e);
+      if (g !== letzteGruppe) { html += `${letzteGruppe !== null ? '</div>' : ''}<div class="sd-gruppe">${escHtml(g)}</div><div class="card sd-karte">`; letzteGruppe = g; }
+    }
+    const a = m.anzeige(e);
+    const id = normZelle(e[SD_TABS[_sdReiter].idSpalte || 'ID']);
+    html += `<button type="button" class="sd-zeile ${sdIstAktiv(e) ? '' : 'inaktiv'}" data-id="${escAttr(id)}">
+      ${a.farbe ? `<span class="hauptnutzer-punkt" style="background:${escAttr(a.farbe)};"></span>` : ''}
+      <span class="sd-zeile-text"><span class="sd-zeile-haupt">${escHtml(a.haupt)}${sdIstAktiv(e) ? '' : ' <span class="sd-inaktiv-badge">inaktiv</span>'}</span>
+      ${a.neben ? `<span class="sd-zeile-neben">${escHtml(a.neben)}</span>` : ''}</span>
+      <span class="sd-zeile-pfeil">›</span></button>`;
+  });
+  el.innerHTML = m.gruppe ? html + '</div>' : `<div class="card sd-karte">${html}</div>`;
+  el.querySelectorAll('.sd-zeile').forEach(b => b.onclick = () => oeffneSdMaske(b.dataset.id));
+}
+
+function sdFeldHtml(f, wert) {
+  const label = escHtml(f.label || f.sp);
+  const id = 'sdF_' + f.sp.replace(/[^A-Za-z0-9]/g, '_');
+  const w = normZelle(wert);
+  const hinweis = f.hinweis ? `<div class="sd-feld-hinweis">${escHtml(f.hinweis)}</div>` : '';
+  if (f.typ === 'info') {
+    return w ? `<div class="sd-info"><span>${label}</span><b>${escHtml(f.sp === 'ZuletztBenutzt' ? formatZeitKurz(w) : w)}</b></div>` : '';
+  }
+  if (f.typ === 'check') {
+    return `<label class="modal-check"><input type="checkbox" id="${id}" ${w.toUpperCase() === 'TRUE' ? 'checked' : ''}> ${label}</label>`;
+  }
+  let feld;
+  if (f.typ === 'select') {
+    let opts = f.optionen().map(o => (typeof o === 'string' ? { wert: o, text: o } : o));
+    // aktuellen (evtl. inaktiven) Wert immer anbieten
+    if (w && !opts.some(o => o.wert === w)) {
+      const name = f.anzeigeName ? sdName(f.anzeigeName, w) : '';
+      opts = [{ wert: w, text: (name || w) + (f.anzeigeName ? ' (inaktiv)' : '') }, ...opts];
+    }
+    const leer = f.pflicht ? '<option value="">– bitte wählen –</option>' : '<option value="">– keine –</option>';
+    const frei = f.frei ? '<option value="__neu__">+ neue Liste…</option>' : '';
+    feld = `<select class="modal-input" id="${id}">${leer}${opts.map(o =>
+      `<option value="${escAttr(o.wert)}" ${o.wert === w ? 'selected' : ''}>${escHtml(o.text)}</option>`).join('')}${frei}</select>`;
+    if (f.googleKalender) {
+      feld += `<button type="button" class="sd-mini-btn" id="sdKalNeuLadenBtn">↻ Kalender von Google laden</button>`;
+    }
+  } else if (f.typ === 'datum') {
+    feld = `<input class="modal-input" type="date" id="${id}" value="${escAttr(datumVonSheet(w) || '')}">`;
+  } else if (f.typ === 'farbe') {
+    feld = `<input class="modal-input sd-farbe" type="color" id="${id}" value="${escAttr(/^#[0-9a-f]{6}$/i.test(w) ? w : PERSONEN_FARBEN[0])}">`;
+  } else if (f.typ === 'zahl') {
+    feld = `<input class="modal-input" type="number" inputmode="numeric" id="${id}" value="${escAttr(w)}">`;
+  } else {
+    feld = `<input class="modal-input" type="text" id="${id}" value="${escAttr(w)}" autocomplete="off">`;
+  }
+  return `<label class="modal-label" for="${id}">${label}${f.pflicht ? ' *' : ''}</label>${feld}${hinweis}`;
+}
+
+function oeffneSdMaske(id) {
+  const m = SD_MASKEN[_sdReiter];
+  const idSp = SD_TABS[_sdReiter].idSpalte || 'ID';
+  const eintrag = id ? sdListe(_sdReiter).find(e => normZelle(e[idSp]) === id) : null;
+  _sdEditId = id || null;
+  const werte = eintrag || { ...(m.neuWerte || {}), Aktiv: 'TRUE' };
+  document.getElementById('sdModalTitel').textContent = `${m.einzahl} ${eintrag ? 'bearbeiten' : 'anlegen'}`;
+  document.getElementById('sdModalFelder').innerHTML =
+    m.felder.map(f => sdFeldHtml(f, werte[f.sp])).join('') +
+    `<label class="modal-check sd-aktiv"><input type="checkbox" id="sdF_Aktiv" ${sdIstAktiv(werte) ? 'checked' : ''}> Aktiv (in Auswahllisten anzeigen)</label>`;
+  const listeSel = document.getElementById('sdF_Liste');
+  if (listeSel) listeSel.onchange = () => {
+    if (listeSel.value !== '__neu__') return;
+    const n = prompt('Name der neuen Liste (ohne Leerzeichen, z. B. Kategorie):');
+    const name = (n || '').trim().replace(/\s+/g, '');
+    if (!name) { listeSel.value = ''; return; }
+    listeSel.insertAdjacentHTML('afterbegin', `<option value="${escAttr(name)}">${escHtml(name)}</option>`);
+    listeSel.value = name;
+  };
+  const kalBtn = document.getElementById('sdKalNeuLadenBtn');
+  if (kalBtn) kalBtn.onclick = async () => {
+    if (!(await stelleGoogleTokenSicher())) { showToast('Bitte zuerst Google verbinden.'); return; }
+    const liste = await fetchGoogleCalendarList();
+    if (!liste.length) { showToast('Keine Kalender gefunden – siehe Fehlerlog.'); return; }
+    LS.set('ff_calendarListCache', liste);
+    const sel = document.getElementById('sdF_GoogleKalenderID');
+    const aktuell = sel.value;
+    const feld = SD_MASKEN.kalender.felder.find(f => f.sp === 'GoogleKalenderID');
+    sel.outerHTML = sdFeldHtml(feld, aktuell).match(/<select[\s\S]*?<\/select>/)[0];
+    showToast(`${liste.length} Kalender geladen ✓`);
+  };
+  // Google-Kalender beim ersten Öffnen automatisch laden
+  if (_sdReiter === 'kalender' && !(LS.get('ff_calendarListCache', []) || []).length && isGoogleConnected()) kalBtn?.click();
+  document.getElementById('sdModal').classList.add('open');
+  setTimeout(() => document.querySelector('#sdModalFelder input[type="text"], #sdModalFelder select')?.focus(), 50);
+}
+
+function speichereSdMaske() {
+  const name = _sdReiter;
+  const m = SD_MASKEN[name];
+  const idSp = SD_TABS[name].idSpalte || 'ID';
+  const liste = sdListe(name);
+  const alt = _sdEditId ? liste.find(e => normZelle(e[idSp]) === _sdEditId) : null;
+  const neu = { ...(alt || m.neuWerte || {}) };
+
+  for (const f of m.felder) {
+    if (f.typ === 'info') continue;
+    const el = document.getElementById('sdF_' + f.sp.replace(/[^A-Za-z0-9]/g, '_'));
+    if (!el) continue;
+    let w;
+    if (f.typ === 'check') w = el.checked ? 'TRUE' : 'FALSE';
+    else if (f.typ === 'datum') w = datumZuSheet(el.value);
+    else if (f.typ === 'zahl') w = el.value === '' ? '' : Number(el.value);
+    else w = String(el.value || '').trim();
+    if (w === '__neu__') w = '';
+    if (f.pflicht && (w === '' || w == null)) { showToast(`Bitte „${f.label || f.sp}“ ausfüllen.`); el.focus(); return; }
+    neu[f.sp] = w;
+  }
+  neu.Aktiv = document.getElementById('sdF_Aktiv').checked ? 'TRUE' : 'FALSE';
+
+  // Doppelte (aktive) Einträge verhindern
+  for (const kombi of m.eindeutig || []) {
+    const schluessel = (e) => kombi.map(sp => suchKey(normZelle(e[sp]))).join('|');
+    const doppelt = liste.find(e => e !== alt && sdIstAktiv(e) && schluessel(e) === schluessel(neu));
+    if (doppelt && neu.Aktiv === 'TRUE') {
+      showToast(`Gibt es schon: ${kombi.map(sp => normZelle(neu[sp])).join(' / ')}`, 4000);
+      return;
+    }
+  }
+
+  if (name === 'personen' && !normZelle(neu['Kürzel'])) {
+    neu['Kürzel'] = sdKuerzel(neu.Name, [...liste.filter(e => e !== alt).map(e => e.Name), neu.Name]);
+  }
+  if (name === 'vorgaben' && alt && normZelle(alt.Herkunft) === 'Vorbelegt' &&
+      ['MerkmalTyp', 'Merkmal', 'ZielTyp', 'ZielPersonID', 'ZielPartnerID'].some(sp => normZelle(alt[sp]) !== normZelle(neu[sp]))) {
+    neu.Herkunft = 'Manuell'; // inhaltlich geändert -> eigene Vorgabe
+  }
+
+  if (alt) Object.assign(alt, neu);
+  else { neu[idSp] = sdNeueId(m.idPraefix); liste.push(neu); }
+
+  // Nur EIN Standardkalender
+  if (name === 'kalender' && neu.Standard === 'TRUE') {
+    liste.forEach(e => { if (e !== (alt || neu) && normZelle(e.Standard).toUpperCase() === 'TRUE') e.Standard = 'FALSE'; });
+  }
+
+  LS.set(sdKey(name), liste);
+  meldeAenderung('sd_' + name);
+  document.getElementById('sdModal').classList.remove('open');
+  showToast(`${m.einzahl} gespeichert ✓`);
+  renderStammdatenAnsicht();
+  if (name === 'personen') { renderPersonen(); refreshAllViews(); }
+}
+
+function setupStammdatenAnsicht() {
+  document.getElementById('sdZurueckBtn').onclick = () => switchView(_sdVonAnsicht === 'stammdaten' ? 'familie' : _sdVonAnsicht);
+  document.getElementById('sdNeuEintragBtn').onclick = () => oeffneSdMaske(null);
+  document.getElementById('sdInaktivZeigen').onchange = renderStammdatenAnsicht;
+  document.getElementById('sdSuche').oninput = renderStammdatenAnsicht;
+  document.getElementById('sdModalAbbrechen').onclick = () => document.getElementById('sdModal').classList.remove('open');
+  document.getElementById('sdModalSpeichern').onclick = speichereSdMaske;
+}
 
 // ── VORRAT ↔ SHEETS: Anmeldung bei der Sync-Schicht ───────────
 registriereSyncBereich('vorrat', {
