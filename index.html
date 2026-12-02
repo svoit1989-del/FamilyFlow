@@ -1147,6 +1147,10 @@ button { cursor: pointer; border: none; background: none; font: inherit; }
 .sync-leer { font-size: 0.8rem; color: var(--muted); padding: 6px 0; }
 .sync-version { margin-top: 8px; font-size: 0.7rem; color: var(--muted); text-align: right; }
 /* ===== STAMMDATEN ===== */
+/* Person an Aufgabe */
+.aufgabe-title.zuordenbar { cursor: pointer; }
+.ap-wahl { cursor: pointer; }
+.ap-wahl.gewaehlt { background: var(--forest); color: var(--cream); border-color: var(--forest) !important; }
 /* Stammdaten-Pflege */
 .sd-zurueck { align-self: flex-start; background: none; color: var(--green); font-size: 0.9rem; font-weight: 700; padding: 4px 0 0; }
 .sd-werkzeug { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -2015,6 +2019,17 @@ select.modal-input { background: #fff; }
       <div id="wartungFilter" class="filter-chips"></div>
       <div id="wartungListe"></div>
     </section>
+
+    <!-- PERSON AN AUFGABE -->
+    <div class="modal-overlay" id="aufgabePersonModal">
+      <div class="modal-box">
+        <div class="modal-title">Wer kümmert sich?</div>
+        <p class="modal-hint" id="apTitel"></p>
+        <div class="personen-liste" id="apWahl"></div>
+        <p class="modal-hint">Bei Google-Aufgaben steht die Zuordnung als „@Kürzel“ in der Notiz der Aufgabe.</p>
+        <div class="modal-actions"><button class="modal-btn secondary" id="apAbbrechen">Abbrechen</button></div>
+      </div>
+    </div>
 
     <!-- STAMMDATEN-PFLEGE (ohne eigenen Navigationsknopf, über Familie) -->
     <section class="view" id="view-stammdaten">
@@ -3550,7 +3565,7 @@ function renderAufgaben() {
         ${a.done ? '✓' : ''}
       </div>
       <div class="aufgabe-body">
-        <div class="aufgabe-title ${a.done ? 'done' : ''}">${a.title}</div>
+        <div class="aufgabe-title ${a.done ? 'done' : ''} ${!a.virtuell && !a.regelBasiert && state.aufgaben.some(x => x.id === a.id) ? 'zuordenbar' : ''}" data-aufgabe="${a.id}">${a.virtuell || a.regelBasiert ? a.title : aufgabePersonBadge(a) + ohneKuerzel(a.title)}</div>
         ${ueberfaelligHint}
         ${a.subtitle ? `<div class="aufgabe-dur">${a.subtitle}</div>` : ''}
         ${a.duration ? `<div class="aufgabe-dur">${fmt(a.duration)}</div>` : ''}
@@ -3569,6 +3584,8 @@ function renderAufgaben() {
           + (_aufgabenErledigtOffen ? erledigt.map(zeile).join('') : '')
         : '');
   bindeAufgabenSyncBtn(list);
+  // Titel antippen → Person zuordnen
+  list.querySelectorAll('.aufgabe-title.zuordenbar').forEach(el => el.addEventListener('click', () => oeffneAufgabePerson(el.dataset.aufgabe)));
   document.getElementById('aufgabenErledigtToggle')?.addEventListener('click', () => {
     _aufgabenErledigtOffen = !_aufgabenErledigtOffen;
     renderAufgaben();
@@ -4363,9 +4380,10 @@ function renderVorrat() {
 
   const alleOrte = new Set([...Object.keys(nachOrt), ...Object.keys(resteNachOrt)]);
   // Bekannte Lagerorte zuerst in fester Reihenfolge, frei ergänzte danach
+  const bekannteOrte = getLagerorte(); // Reihenfolge aus den Stammdaten
   const ortReihenfolge = [
-    ...VORRAT_LAGERORTE.filter(o => alleOrte.has(o)),
-    ...[...alleOrte].filter(o => !VORRAT_LAGERORTE.includes(o)).sort(),
+    ...bekannteOrte.filter(o => alleOrte.has(o)),
+    ...[...alleOrte].filter(o => !bekannteOrte.includes(o)).sort(),
   ];
   const ORT_ICONS = { Keller: '🧺', Kühlschrank: '🧊', Gefrierschrank: '❄️', 'Gefrierschrank Keller': '❄️', Speisekammer: '🥫' };
 
@@ -4689,8 +4707,7 @@ function openVorratModal(id) {
   document.getElementById('vmUmlagernBereich').style.display = 'none';
 
   // Vorschläge: Lagerorte (Standard + bereits genutzte) und alle bekannten Lebensmittel
-  const genutzt = LS.get('ff_vorrat', []).map(x => x.lagerort).filter(Boolean);
-  _vmLagerortVorschlaege = [...new Set([...VORRAT_LAGERORTE, ...genutzt])];
+  _vmLagerortVorschlaege = getLagerorte(); // Stammdaten, sonst Standard + genutzte
   _vmArtikelVorschlaege = Object.values(getVorratKatalog()).map(e => e.title);
 
   aktualisiereEingefrorenFeld();
@@ -4817,8 +4834,7 @@ function oeffneUmlagernBereich() {
 function renderUmlagernChips() {
   const v = LS.get('ff_vorrat', []).find(x => x.id === _vorratEditId);
   if (!v) return;
-  const genutzt = LS.get('ff_vorrat', []).map(x => x.lagerort).filter(Boolean);
-  const orte = [...new Set([...VORRAT_LAGERORTE, ...genutzt])].filter(o => normKey(o) !== normKey(v.lagerort));
+  const orte = getLagerorte().filter(o => normKey(o) !== normKey(v.lagerort));
   zeigeChips('vmZielOrtChips', 'vmZielOrt', orte, renderUmlagernChips, 8);
   const ort = normKey(document.getElementById('vmZielOrt').value);
   const faecher = ort ? LS.get('ff_vorrat', []).filter(x => normKey(x.lagerort) === ort && x.notiz).map(x => x.notiz) : [];
@@ -4846,6 +4862,7 @@ function setupVorratModal() {
 
     const erg = lagereUm(v.id, zielOrt, menge, fach);
     if (!erg) return;
+    stelleLagerortSicher(zielOrt);
     document.getElementById('vorratModal').classList.remove('open');
     aktualisiereEinkaufslisteGegenVorrat();
     schreibeVorratZuSheets();
@@ -4907,6 +4924,7 @@ function setupVorratModal() {
       : [...vorrat, eintrag];
     LS.set('ff_vorrat', neu);
     merkeVorratImKatalog(eintrag);
+    stelleLagerortSicher(lagerort);
 
     close();
     aktualisiereEinkaufslisteGegenVorrat();
@@ -5733,7 +5751,7 @@ function renderLagerortPaare() {
 }
 
 function renderPaarChips() {
-  const orte = [...new Set([...VORRAT_LAGERORTE, 'Gefrierschrank Keller',
+  const orte = sdLagerorteAktiv() ? getLagerorte() : [...new Set([...VORRAT_LAGERORTE, 'Gefrierschrank Keller',
     ...LS.get('ff_vorrat', []).map(v => v.lagerort).filter(Boolean)])];
   zeigeChips('paarReserveChips', 'paarReserve', orte, renderPaarChips, 8);
   zeigeChips('paarEntnahmeChips', 'paarEntnahme', orte, renderPaarChips, 8);
@@ -6524,6 +6542,7 @@ function init() {
   setupBackup();
   setupSyncPanel();
   setupStammdatenAnsicht();
+  setupAufgabePerson();
   pruefeEinrichtungslink();
   setupLagerortPaare();
   setupVorschlagModal();
@@ -7069,6 +7088,7 @@ async function syncGoogleTasks() {
           // Listenname nur anzeigen, wenn es überhaupt mehrere Listen gibt
           subtitle: mehrereListen && l.title ? `Liste: ${l.title}` : '',
           title: t.title || '(Ohne Titel)',
+          notes: t.notes || '', // enthält ggf. "@Kürzel" (Person)
           duration: 0,
           done: t.status === 'completed',
           // Google liefert den Erledigt-Zeitpunkt mit -> Auslöser für Folgeaufgaben
@@ -7426,7 +7446,7 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
 //  • Sheet leer, lokal Daten        → lokaler Stand wird hochgeladen
 //  • sonst                          → Sheet-Stand wird übernommen
 const FF_CORE_VERSION = '1.2';
-const FF_APP_VERSION  = '1.3.0';
+const FF_APP_VERSION  = '1.4.0';
 
 // ── FEHLERLOG ─────────────────────────────────────────────────
 // art: 'fehler' | 'konflikt' | 'info'
@@ -8124,13 +8144,19 @@ function sdStartdaten() {
   if (getSheetId('wartung')) konfig.push({ 'Schlüssel': 'WartungSheetID', Wert: getSheetId('wartung') });
   return { konfiguration: konfig, personen, partner: [], kalender: [], lagerorte: [], auswahllisten: auswahl, vorgaben, kategorien: [] };
 }
+// Kürzel: kürzester eindeutiger Namensanfang (S, ST, STE), sonst
+// Wortanfänge (z. B. "Person 2" → P2), sonst kompakter Name.
 function sdKuerzel(name, alleNamen) {
   const n = String(name || '').trim();
+  const andere = alleNamen.map(x => String(x || '').trim()).filter(x => x.toUpperCase() !== n.toUpperCase());
   for (let len = 1; len <= Math.min(3, n.length); len++) {
     const k = n.slice(0, len).toUpperCase();
-    if (alleNamen.filter(x => String(x).trim().slice(0, len).toUpperCase() === k).length <= 1) return k;
+    if (!andere.some(x => x.slice(0, len).toUpperCase() === k)) return k.replace(/\s+/g, '');
   }
-  return n.slice(0, 3).toUpperCase();
+  const initialen = n.split(/\s+/).map(w => w[0] || '').join('').toUpperCase();
+  const andereInitialen = andere.map(x => x.split(/\s+/).map(w => w[0] || '').join('').toUpperCase());
+  if (initialen.length > 1 && !andereInitialen.includes(initialen)) return initialen.slice(0, 6);
+  return n.replace(/\s+/g, '').slice(0, 6).toUpperCase();
 }
 
 // Lokalen Stammdaten-Stand + Abgleichstand vergessen (bei Wechsel des Sheets)
@@ -8165,6 +8191,7 @@ async function legeStammdatenSheetAn() {
     LS.set('sd_config', { stammdatenId: neu.spreadsheetId });
     ffLog('info', 'sd_konfiguration', 'Neues Stammdaten-Sheet angelegt.');
     await synchronisiereStammdaten();
+    migriereLagerorte();
     renderFamilie();
     refreshAllViews();
     const fehler = SD_BEREICHE.filter(b => LS.get('ff_sheets_fehler', {})[b]);
@@ -8221,6 +8248,7 @@ async function verbindeStammdatenSheet(id) {
   }
   localStorage.removeItem('sd_setup_offen');
   ffLog('info', 'sd_konfiguration', 'Mit vorhandenem Stammdaten-Sheet verbunden.');
+  migriereLagerorte();
   renderFamilie();
   refreshAllViews();
   showToast('Stammdaten verbunden ✓');
@@ -8594,8 +8622,14 @@ function speichereSdMaske() {
     neu.Herkunft = 'Manuell'; // inhaltlich geändert -> eigene Vorgabe
   }
 
+  const alterName = alt ? normZelle(alt.Name) : '';
   if (alt) Object.assign(alt, neu);
-  else { neu[idSp] = sdNeueId(m.idPraefix); liste.push(neu); }
+  else {
+    // Lagerorte: ID aus dem Namen (wie bei der Übernahme), außer sie ist schon vergeben
+    const wunschId = name === 'lagerorte' ? sdLagerortId(neu.Name) : null;
+    neu[idSp] = wunschId && !liste.some(e => normZelle(e[idSp]) === wunschId) ? wunschId : sdNeueId(m.idPraefix);
+    liste.push(neu);
+  }
 
   // Nur EIN Standardkalender
   if (name === 'kalender' && neu.Standard === 'TRUE') {
@@ -8608,6 +8642,7 @@ function speichereSdMaske() {
   showToast(`${m.einzahl} gespeichert ✓`);
   renderStammdatenAnsicht();
   if (name === 'personen') { renderPersonen(); refreshAllViews(); }
+  if (name === 'lagerorte' && alt) lagerortUmbenannt(alterName, normZelle(neu.Name));
 }
 
 function setupStammdatenAnsicht() {
@@ -8617,6 +8652,164 @@ function setupStammdatenAnsicht() {
   document.getElementById('sdSuche').oninput = renderStammdatenAnsicht;
   document.getElementById('sdModalAbbrechen').onclick = () => document.getElementById('sdModal').classList.remove('open');
   document.getElementById('sdModalSpeichern').onclick = speichereSdMaske;
+}
+
+// ── S3: LAGERORTE AUS DEN STAMMDATEN ──────────────────────────
+// Vorrat speichert den Lagerort weiter als Klartext (Spalte G bleibt).
+// Die Stammdaten liefern nur die Vorschläge und die Reihenfolge.
+function sdLagerorteAktiv() { return !!sdSheetId() && sdListe('lagerorte').length > 0; }
+function getLagerorte() {
+  if (sdLagerorteAktiv()) {
+    return sdAktive('lagerorte').sort(SD_MASKEN.lagerorte.sortierung).map(l => normZelle(l.Name)).filter(Boolean);
+  }
+  const genutzt = LS.get('ff_vorrat', []).map(x => x.lagerort).filter(Boolean);
+  return [...new Set([...VORRAT_LAGERORTE, ...genutzt])];
+}
+// Gleicher Name → gleiche ID, damit zwei Geräte bei der Übernahme
+// keine doppelten Zeilen erzeugen.
+function sdLagerortId(name) {
+  return 'lo_' + suchKey(String(name)).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+// Unbekannten Lagerort (frei eingetippt) automatisch in die Stammdaten aufnehmen
+function stelleLagerortSicher(name) {
+  const n = String(name || '').trim();
+  if (!n || !sdLagerorteAktiv()) return;
+  const liste = sdListe('lagerorte');
+  if (liste.some(l => suchKey(normZelle(l.Name)) === suchKey(n))) return;
+  const sort = Math.max(0, ...liste.map(l => Number(l.Sortierung) || 0)) + 10;
+  liste.push({ ID: sdLagerortId(n), Name: n, Sortierung: sort, Aktiv: 'TRUE' });
+  LS.set(sdKey('lagerorte'), liste);
+  meldeAenderung('sd_lagerorte');
+  showToast(`Neuer Lagerort „${n}“ in die Stammdaten aufgenommen.`, 4000);
+}
+
+// Einmalige Übernahme: Standard-Lagerorte, alle im Vorrat benutzten und die
+// aus den Nachschub-Paaren. Merker "LagerorteUebernommen" in der
+// Konfiguration, damit das zweite Gerät es nicht noch einmal macht.
+function migriereLagerorte() {
+  if (!sdSheetId() || sdKonfig('LagerorteUebernommen')) return;
+  const st = getSyncStatus();
+  if (!st.sd_lagerorte?.ok || !st.sd_konfiguration?.ok) return;   // erst nach dem Abgleich
+  if (getSheetId('vorrat') && !st.vorrat?.ok) return;             // Vorrat muss geladen sein
+  const liste = sdListe('lagerorte');
+  const namen = [
+    ...VORRAT_LAGERORTE,
+    ...LS.get('ff_vorrat', []).map(v => v.lagerort),
+    ...getLagerortPaare().flatMap(p => [p.reserve, p.entnahme]),
+  ].map(s => String(s || '').trim()).filter(Boolean);
+  let sort = Math.max(0, ...liste.map(l => Number(l.Sortierung) || 0));
+  let neu = 0;
+  namen.forEach(n => {
+    if (liste.some(l => suchKey(normZelle(l.Name)) === suchKey(n))) return;
+    sort += 10;
+    liste.push({ ID: sdLagerortId(n), Name: n, Sortierung: sort, Aktiv: 'TRUE' });
+    neu++;
+  });
+  if (neu) { LS.set(sdKey('lagerorte'), liste); meldeAenderung('sd_lagerorte'); }
+  sdSetzeKonfig({ LagerorteUebernommen: toLocalDateStr(new Date()) });
+  ffLog('info', 'sd_lagerorte', neu ? `${neu} Lagerorte aus dem Vorrat übernommen.` : 'Lagerorte geprüft – nichts zu übernehmen.');
+}
+
+// Lagerort in den Stammdaten umbenannt → auf Wunsch auch im Vorrat und in
+// den Nachschub-Paaren umbenennen (Vorrat speichert Klartext).
+function lagerortUmbenannt(alt, neu) {
+  if (!alt || !neu || suchKey(alt) === suchKey(neu)) return;
+  const vorrat = LS.get('ff_vorrat', []);
+  const betroffen = vorrat.filter(v => suchKey(v.lagerort || '') === suchKey(alt));
+  const paare = getLagerortPaare();
+  const paarBetroffen = paare.some(p => suchKey(p.reserve) === suchKey(alt) || suchKey(p.entnahme) === suchKey(alt));
+  if (!betroffen.length && !paarBetroffen) return;
+  if (!confirm(`Lagerort „${alt}“ heißt jetzt „${neu}“.\n\nAuch ${betroffen.length} Vorrat-Einträge${paarBetroffen ? ' und die Nachschub-Paare' : ''} umbenennen?`)) return;
+  if (betroffen.length) {
+    LS.set('ff_vorrat', vorrat.map(v => (suchKey(v.lagerort || '') === suchKey(alt) ? { ...v, lagerort: neu } : v)));
+    schreibeVorratZuSheets();
+  }
+  if (paarBetroffen) {
+    const um = (o) => (suchKey(o) === suchKey(alt) ? neu : o);
+    LS.set('ff_lagerort_paare', paare.map(p => ({ ...p, reserve: um(p.reserve), entnahme: um(p.entnahme) })));
+  }
+}
+
+// ── S3: PERSON AN AUFGABEN ────────────────────────────────────
+// Keine Änderung an der Struktur von Google Tasks: Die Zuordnung steht als
+// "@Kürzel" in der Notiz der Aufgabe (oder im Titel, wenn man sie dort
+// selbst tippt). App-eigene Aufgaben merken sich die Person direkt.
+const AUFGABE_KUERZEL_RE = /(^|\s)@([A-Za-zÄÖÜäöüß0-9]{1,6})(?=$|[\s.,;:!?)])/g;
+function personenMitKuerzel() {
+  const alle = getPersonen({ alle: true });
+  return alle.map(p => ({ ...p, kuerzel: p.kuerzel || sdKuerzel(p.name, alle.map(x => x.name)) }));
+}
+function personVonAufgabe(a) {
+  if (a.personId) return a.personId;
+  const text = `${a.title || ''} ${a.notes || ''}`;
+  const personen = personenMitKuerzel();
+  for (const m of text.matchAll(AUFGABE_KUERZEL_RE)) {
+    const p = personen.find(x => x.kuerzel && x.kuerzel.toUpperCase() === m[2].toUpperCase());
+    if (p) return p.id;
+  }
+  return null;
+}
+function ohneKuerzel(text) {
+  const kuerzel = new Set(personenMitKuerzel().map(p => (p.kuerzel || '').toUpperCase()).filter(Boolean));
+  return String(text || '').replace(AUFGABE_KUERZEL_RE, (voll, vor, k) => (kuerzel.has(k.toUpperCase()) ? vor : voll)).replace(/\s{2,}/g, ' ').trim();
+}
+function aufgabePersonBadge(a) {
+  const pid = personVonAufgabe(a);
+  if (!pid) return '';
+  const p = personInfo(pid);
+  return `<span class="person-badge" style="background:${p.farbe};color:${schriftFarbe(p.farbe)};">${escAttr(p.name)}</span>`;
+}
+
+let _aufgabePersonId = null;
+function oeffneAufgabePerson(id) {
+  const a = state.aufgaben.find(x => x.id === id);
+  if (!a) return;
+  _aufgabePersonId = id;
+  const aktuell = personVonAufgabe(a);
+  document.getElementById('apTitel').textContent = ohneKuerzel(a.title);
+  document.getElementById('apWahl').innerHTML =
+    getPersonen().map(p => `<button type="button" class="person-chip ap-wahl ${p.id === aktuell ? 'gewaehlt' : ''}" data-pid="${escAttr(p.id)}" style="border-color:${p.farbe};">
+      <span class="hauptnutzer-punkt" style="background:${p.farbe};"></span>${escAttr(p.name)}</button>`).join('')
+    + `<button type="button" class="person-chip ap-wahl neu ${!aktuell ? 'gewaehlt' : ''}" data-pid="">Niemand</button>`;
+  document.querySelectorAll('#apWahl .ap-wahl').forEach(b => b.onclick = () => setzeAufgabePerson(_aufgabePersonId, b.dataset.pid || null));
+  document.getElementById('aufgabePersonModal').classList.add('open');
+}
+
+async function setzeAufgabePerson(id, pid) {
+  document.getElementById('aufgabePersonModal').classList.remove('open');
+  const a = state.aufgaben.find(x => x.id === id);
+  if (!a) return;
+  if (a.source !== 'google') {
+    save('aufgaben', state.aufgaben.map(x => (x.id === id ? { ...x, personId: pid } : x)));
+    renderAufgaben();
+    return;
+  }
+  // Google-Aufgabe: "@Kürzel" in der Notiz setzen bzw. entfernen
+  const p = pid ? personenMitKuerzel().find(x => x.id === pid) : null;
+  const notizOhne = ohneKuerzel(a.notes || '');
+  const notiz = p ? `${notizOhne}${notizOhne ? ' ' : ''}@${p.kuerzel}` : notizOhne;
+  if (ohneKuerzel(a.title) !== String(a.title).trim() && !p) {
+    showToast('Das Kürzel steht im Titel der Aufgabe – bitte dort in Google Tasks entfernen.', 5000);
+  }
+  save('aufgaben', state.aufgaben.map(x => (x.id === id ? { ...x, notes: notiz } : x)));
+  renderAufgaben();
+  if (!(await stelleGoogleTokenSicher())) { showToast('Nicht mit Google verbunden – Zuordnung nur lokal.'); return; }
+  try {
+    const res = await fetch(`https://tasks.googleapis.com/tasks/v1/lists/${encodeURIComponent(a.googleListId)}/tasks/${encodeURIComponent(a.googleTaskId)}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notes: notiz }),
+    });
+    if (!res.ok) throw new Error('Tasks API: ' + res.status);
+    showToast(p ? `Zugeordnet: ${p.name} ✓` : 'Zuordnung entfernt ✓');
+  } catch (err) {
+    ffLog('fehler', 'google', `Person an Aufgabe „${ohneKuerzel(a.title)}“: ${err.message}`);
+    showToast('Konnte Zuordnung nicht zu Google schreiben – siehe Fehlerlog.', 5000);
+  }
+}
+function setupAufgabePerson() {
+  document.getElementById('apAbbrechen').onclick = () => document.getElementById('aufgabePersonModal').classList.remove('open');
 }
 
 // ── VORRAT ↔ SHEETS: Anmeldung bei der Sync-Schicht ───────────
@@ -8748,6 +8941,7 @@ async function syncSheets() {
   if (isSheetsConnected('vorrat'))  jobs.push(ladeVorratVonSheets(), ladeGegessenVonSheets());
   if (isSheetsConnected('wartung')) jobs.push(ladeWartungVonSheets().then(ladeRegelnVonSheets));
   await Promise.all(jobs);
+  migriereLagerorte(); // einmalig, S3
 }
 
 // ── TRELLO ────────────────────────────────────────────────────

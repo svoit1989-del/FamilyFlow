@@ -1,5 +1,15 @@
 # Changelog FamilyFlow
 
+## 1.4.0 – 02.12.2026 · Phase S3: Bestehende Module an die Stammdaten anbinden
+- Vorrat: Lagerort-Vorschläge (Anlegen, Umlagern, Nachschub-Paare) und die Reihenfolge der Lagerort-Blöcke kommen aus den Stammdaten. Inaktive Lagerorte werden nicht mehr vorgeschlagen.
+- Einmalige Übernahme der Lagerorte (Standardorte, alle im Vorrat benutzten, Nachschub-Paare) in die Stammdaten; Merker `LagerorteUebernommen` in der Konfiguration verhindert eine zweite Übernahme.
+- Frei eingetippte neue Lagerorte werden automatisch in die Stammdaten aufgenommen.
+- Lagerort in den Stammdaten umbenannt → auf Rückfrage auch alle Vorrat-Einträge und Nachschub-Paare umbenennen.
+- Vorrat-Sheet unverändert (Spalten A–N, Lagerort weiter als Klartext).
+- Aufgaben: Titel antippen → „Wer kümmert sich?“. Bei Google-Aufgaben steht die Zuordnung als `@Kürzel` in der Notiz (Struktur von Google Tasks unverändert), App-eigene Aufgaben merken sie direkt. Name als farbiges Schild an der Aufgabe.
+- Kürzel für Personen mit gleichem Namensanfang eindeutig (z. B. P1/P2).
+- Wartung unverändert.
+
 ## 1.3.0 – 02.12.2026 · Phase S2: Stammdaten-Pflege (FF-CORE 1.2)
 - Neue Ansicht „Stammdaten“ (Familie → Stammdaten → „✎ Stammdaten bearbeiten“ oder Zeile antippen) mit Reitern Personen, Partner, Kalender, Lagerorte, Auswahllisten, Vorgaben.
 - Liste mit Suche, „Inaktive zeigen“, Gruppierung bei Auswahllisten und Vorgaben; Eingabemaske je Reiter, Aktiv-Haken statt Löschen.
