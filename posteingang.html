@@ -1,0 +1,1947 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#1C2B1E" />
+  <title>Posteingang · FamilyFlow</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <style>
+/* ===== SEKTION: Farben & Grundlayout (wie FamilyFlow) ===== */
+:root {
+  --forest:     #1C2B1E;
+  --forest-mid: #253428;
+  --green:      #4A7C59;
+  --green-light:#6AAB7A;
+  --cream:      #F0EDE6;
+  --cream-dim:  #E2DDD5;
+  --ink:        #1A1F1B;
+  --muted:      #7A8C7D;
+  --status-ok:  #3D8B5E;
+  --status-mid: #C87D2A;
+  --status-red: #B84040;
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --header-h: 56px;
+  --tabs-h: 50px;
+  --nav-h: 0px;
+  --shadow: 0 2px 12px rgba(28,43,30,0.10);
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { font-size: 16px; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  background: var(--cream);
+  color: var(--ink);
+  min-height: 100dvh;
+  -webkit-font-smoothing: antialiased;
+}
+button { cursor: pointer; border: none; background: none; font: inherit; }
+
+/* ===== SEKTION: Kopfzeile & Reiter ===== */
+.app-header {
+  position: fixed; top: 0; left: 0; right: 0;
+  height: var(--header-h);
+  background: var(--forest);
+  z-index: 100;
+  display: flex; align-items: center;
+}
+.header-inner {
+  width: 100%; max-width: 480px; margin: 0 auto; padding: 0 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.pe-zurueck { color: var(--green-light); font-size: 0.85rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.app-logo { font-size: 1.1rem; font-weight: 700; color: var(--cream); letter-spacing: -0.02em; }
+.pe-kopf-rechts { display: flex; align-items: center; gap: 6px; }
+.pe-icon-btn { color: var(--cream); font-size: 1.15rem; width: 36px; height: 36px; border-radius: 50%; }
+.pe-icon-btn:active { background: var(--forest-mid); }
+.pe-sync-punkt { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--muted); }
+.pe-sync-punkt.ok { background: var(--green-light); }
+.pe-sync-punkt.offen { background: var(--status-mid); }
+.pe-sync-punkt.fehler { background: var(--status-red); }
+
+.pe-tabs {
+  position: fixed; top: var(--header-h); left: 0; right: 0;
+  height: var(--tabs-h);
+  background: var(--forest);
+  z-index: 99;
+  border-top: 1px solid var(--forest-mid);
+}
+.pe-tabs-inner { max-width: 480px; margin: 0 auto; padding: 6px 16px 8px; display: flex; gap: 6px; }
+.pe-tab {
+  flex: 1; padding: 8px 0; border-radius: 99px;
+  color: var(--cream); font-size: 0.85rem; font-weight: 700; opacity: 0.75;
+}
+.pe-tab.aktiv { background: var(--cream); color: var(--forest); opacity: 1; }
+.pe-tab-zahl {
+  display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px;
+  border-radius: 99px; background: var(--status-mid); color: #fff; font-size: 0.68rem;
+}
+
+.app-main {
+  max-width: 480px; margin: 0 auto;
+  padding: calc(var(--header-h) + var(--tabs-h) + 14px) 16px 96px;
+}
+.view { display: none; flex-direction: column; gap: 14px; }
+.view.active { display: flex; }
+.view-header { font-size: 1.35rem; font-weight: 800; color: var(--forest); letter-spacing: -0.03em; padding: 4px 0 0; }
+
+/* ===== SEKTION: Karten, Knöpfe, Formulare (wie FamilyFlow) ===== */
+.card { background: #fff; border-radius: var(--radius-md); padding: 18px; box-shadow: var(--shadow); }
+.card-label {
+  font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--muted); margin-bottom: 12px;
+}
+.card-hinweis { border-left: 4px solid var(--status-mid); }
+.pe-text { font-size: 0.85rem; line-height: 1.45; color: var(--ink); margin-bottom: 12px; }
+.pe-text.muted { color: var(--muted); font-size: 0.8rem; }
+.connect-btn {
+  background: var(--forest); color: var(--cream);
+  font-size: 0.8rem; font-weight: 700; padding: 9px 16px; border-radius: 99px;
+  white-space: nowrap; text-decoration: none; display: inline-block;
+}
+.connect-btn:active { background: var(--green); }
+.connect-btn.secondary { background: var(--cream); color: var(--forest); padding: 9px 13px; }
+.pe-knopfzeile { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.pe-status-zeile { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 0.85rem; }
+.pe-status-zeile b { color: var(--forest); }
+.ok-text { color: var(--status-ok); font-weight: 700; }
+.warn-text { color: var(--status-mid); font-weight: 700; }
+
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(28,43,30,0.55);
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px; z-index: 200; opacity: 0; pointer-events: none; transition: opacity 0.2s;
+}
+.modal-overlay.open { opacity: 1; pointer-events: auto; }
+.modal-box {
+  background: #fff; border-radius: var(--radius-md); padding: 20px;
+  width: 100%; max-width: 420px; max-height: 92vh; overflow-y: auto;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.25);
+}
+.modal-title { font-size: 1.1rem; font-weight: 800; color: var(--forest); margin-bottom: 6px; }
+.modal-hint { font-size: 0.8rem; color: var(--muted); line-height: 1.4; margin-bottom: 12px; }
+.modal-input {
+  width: 100%; border: 2px solid var(--cream-dim); border-radius: var(--radius-sm);
+  padding: 10px 12px; font: inherit; font-size: 0.9rem; color: var(--ink);
+  outline: none; margin-bottom: 8px; background: #fff;
+}
+.modal-input:focus { border-color: var(--green); }
+textarea.modal-input { resize: vertical; min-height: 70px; line-height: 1.4; }
+.modal-label { display: block; font-size: 0.72rem; font-weight: 700; color: var(--muted); margin: 4px 0 4px 2px; }
+.modal-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.modal-grid2 > div { min-width: 0; }
+.modal-actions { display: flex; gap: 8px; margin-top: 10px; }
+.modal-btn { flex: 1; padding: 12px 8px; border-radius: var(--radius-sm); font-size: 0.86rem; font-weight: 700; }
+.modal-btn:active { opacity: 0.8; }
+.modal-btn.secondary { background: var(--cream); color: var(--muted); }
+.modal-btn.primary { background: var(--forest); color: var(--cream); }
+.modal-btn.danger { background: rgba(184,64,64,0.12); color: var(--status-red); }
+.pe-mit-knopf { display: flex; gap: 6px; }
+.pe-mit-knopf .modal-input { flex: 1; min-width: 0; }
+.pe-plus { flex-shrink: 0; width: 44px; height: 44px; border-radius: var(--radius-sm); background: var(--cream); color: var(--forest); font-weight: 800; font-size: 1.1rem; }
+details.pe-roh { margin: 4px 0 8px; }
+details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted); cursor: pointer; padding: 4px 2px; }
+.pe-status-knoepfe { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.pe-status-knoepfe button {
+  background: var(--cream); color: var(--forest); font-size: 0.8rem; font-weight: 700;
+  padding: 8px 12px; border-radius: 99px;
+}
+.pe-status-knoepfe button.aktuell { background: var(--forest); color: var(--cream); }
+.pe-status-knoepfe button.rot { color: var(--status-red); }
+
+/* ===== SEKTION: Liste ===== */
+.filter-chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; }
+.filter-chips::-webkit-scrollbar { display: none; }
+.filter-chip {
+  flex-shrink: 0; background: #fff; border: 1.5px solid var(--cream-dim); color: var(--forest);
+  font-size: 0.8rem; font-weight: 700; padding: 7px 13px; border-radius: 99px; white-space: nowrap;
+}
+.filter-chip.aktiv { background: var(--forest); border-color: var(--forest); color: var(--cream); }
+.pe-filter-person { margin: 0; padding: 8px 12px; font-size: 0.85rem; }
+.pe-gruppe-titel {
+  font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--muted); margin: 6px 2px -4px;
+}
+.pe-gruppe-titel.rot { color: var(--status-red); }
+.pe-liste { background: #fff; border-radius: var(--radius-md); box-shadow: var(--shadow); overflow: hidden; }
+.pe-eintrag {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  padding: 12px 14px; border-bottom: 1px solid var(--cream-dim);
+}
+.pe-eintrag:last-child { border-bottom: none; }
+.pe-eintrag:active { background: var(--cream); }
+.pe-symbol { font-size: 1.2rem; width: 26px; text-align: center; flex-shrink: 0; }
+.pe-mitte { flex: 1; min-width: 0; }
+.pe-titel { font-size: 0.92rem; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pe-unter { font-size: 0.75rem; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pe-person-punkt { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 4px; vertical-align: 1px; }
+.pe-rechts { text-align: right; flex-shrink: 0; }
+.pe-datum { font-size: 0.8rem; font-weight: 700; color: var(--forest); }
+.pe-datum.ueberfaellig { color: var(--status-red); }
+.pe-betrag { font-size: 0.78rem; color: var(--ink); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.pe-badge { font-size: 0.68rem; font-weight: 700; color: var(--muted); }
+.pe-leer { text-align: center; color: var(--muted); font-size: 0.88rem; padding: 28px 10px; }
+
+.pe-fab {
+  position: fixed; right: max(20px, calc(50vw - 220px)); bottom: 24px;
+  width: 56px; height: 56px; border-radius: 50%;
+  background: var(--forest); color: var(--cream); font-size: 1.8rem; line-height: 1;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.3); z-index: 90;
+}
+.pe-fab:active { background: var(--green); }
+
+/* ===== SEKTION: Sync & Fehlerlog (FF-CORE-Anzeige) ===== */
+.sync-zeile { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; font-size: 0.85rem; border-bottom: 1px solid var(--cream-dim); }
+.sync-name { font-weight: 700; color: var(--ink); }
+.sync-wert { font-weight: 700; text-align: right; }
+.sync-wert.ok { color: var(--status-ok); }
+.sync-wert.offen, .sync-wert.laeuft { color: var(--status-mid); }
+.sync-wert.fehler { color: var(--status-red); }
+.sync-aktionen { margin: 12px 0; }
+.sync-log { max-height: 260px; overflow-y: auto; border-radius: var(--radius-sm); background: var(--cream); padding: 4px 10px; }
+.sync-log-eintrag { display: flex; gap: 8px; padding: 6px 0; font-size: 0.75rem; line-height: 1.4; border-bottom: 1px solid var(--cream-dim); }
+.sync-log-eintrag:last-child { border-bottom: none; }
+.sync-log-eintrag.fehler .sync-log-text { color: var(--status-red); }
+.sync-log-eintrag.konflikt .sync-log-text { color: var(--status-mid); }
+.sync-log-zeit { flex-shrink: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sync-log-text { min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
+.sync-leer { font-size: 0.8rem; color: var(--muted); padding: 6px 0; }
+.sync-version { margin-top: 8px; font-size: 0.7rem; color: var(--muted); text-align: right; }
+
+.ff-toast {
+  position: fixed; bottom: 92px; left: 50%;
+  transform: translateX(-50%) translateY(10px);
+  background: var(--forest); color: var(--cream);
+  font-size: 0.85rem; font-weight: 600; padding: 12px 20px; border-radius: 99px;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.25);
+  opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s;
+  z-index: 300; max-width: calc(100vw - 32px); text-align: center;
+}
+.ff-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <a class="pe-zurueck" href="./index.html">← FamilyManager</a>
+      <span class="app-logo">Posteingang</span>
+      <div class="pe-kopf-rechts">
+        <button type="button" class="pe-icon-btn" id="peEinstellungenBtn" title="Einstellungen &amp; Sync"><span class="pe-sync-punkt" id="peSyncPunkt"></span> ⚙</button>
+      </div>
+    </div>
+  </header>
+  <nav class="pe-tabs">
+    <div class="pe-tabs-inner">
+      <button type="button" class="pe-tab aktiv" data-view="eingang">Eingang<span class="pe-tab-zahl" id="peZahlNeu" hidden></span></button>
+      <button type="button" class="pe-tab" data-view="neu">Neu</button>
+      <button type="button" class="pe-tab" data-view="archiv">Archiv</button>
+    </div>
+  </nav>
+
+  <main class="app-main">
+    <!-- EINGANG -->
+    <section class="view active" id="view-eingang">
+      <div id="peEinrichtHinweis"></div>
+      <div class="filter-chips" id="peFilterTypEingang"></div>
+      <select class="modal-input pe-filter-person" id="peFilterPersonEingang"></select>
+      <div id="peListeEingang"></div>
+    </section>
+
+    <!-- NEU -->
+    <section class="view" id="view-neu">
+      <div class="card">
+        <div class="card-label">Neu erfassen · Text</div>
+        <p class="pe-text muted">Text eintippen oder einfügen (z. B. aus einer E-Mail oder einem Elternbrief). Im nächsten Schritt ordnest du alles zu.</p>
+        <textarea class="modal-input" id="peNeuText" rows="6" placeholder="z. B. Kita Laternenfest 11.11. 17 Uhr"></textarea>
+        <div class="pe-knopfzeile">
+          <button type="button" class="connect-btn" id="peNeuWeiter">Weiter zur Bestätigung ›</button>
+          <button type="button" class="connect-btn secondary" id="peNeuLeer">Leeren</button>
+        </div>
+      </div>
+      <p class="pe-text muted">Foto und Screenshot mit Texterkennung folgen in einer späteren Version.</p>
+    </section>
+
+    <!-- ARCHIV -->
+    <section class="view" id="view-archiv">
+      <div class="filter-chips" id="peFilterTypArchiv"></div>
+      <select class="modal-input pe-filter-person" id="peFilterPersonArchiv"></select>
+      <div id="peListeArchiv"></div>
+    </section>
+
+    <!-- EINSTELLUNGEN & SYNC -->
+    <section class="view" id="view-einstellungen">
+      <div class="view-header">Einstellungen</div>
+      <div class="card">
+        <div class="card-label">Google</div>
+        <div class="pe-status-zeile"><span id="peGoogleStatus">–</span>
+          <button type="button" class="connect-btn" id="peGoogleBtn">Verbinden</button></div>
+      </div>
+      <div class="card" id="peSheetKarte">
+        <div class="card-label">Posteingang-Sheet</div>
+        <div id="peSheetInhalt"></div>
+      </div>
+      <div class="card">
+        <div class="card-label">Ich bin</div>
+        <p class="pe-text muted">Wird als „Erfasst von“ bei neuen Einträgen gespeichert.</p>
+        <select class="modal-input" id="peIchWahl"></select>
+      </div>
+      <!-- SYNC & FEHLERLOG (FF-CORE) -->
+      <div class="card" id="syncPanel">
+        <div class="card-label">Sync &amp; Fehlerlog</div>
+        <div id="syncBereiche"></div>
+        <div class="pe-knopfzeile sync-aktionen">
+          <button type="button" class="connect-btn" id="syncJetztBtn">↻ Jetzt synchronisieren</button>
+          <button type="button" class="connect-btn secondary" id="syncLogKopierenBtn">Log kopieren</button>
+          <button type="button" class="connect-btn secondary" id="syncLogLeerenBtn">Log leeren</button>
+        </div>
+        <div class="sync-log" id="syncLog"></div>
+        <div class="sync-version" id="syncVersion"></div>
+      </div>
+    </section>
+  </main>
+
+  <button type="button" class="pe-fab" id="peFab" title="Neu erfassen">+</button>
+
+  <!-- BESTÄTIGUNGSMASKE -->
+  <div class="modal-overlay" id="peMaske">
+    <div class="modal-box">
+      <div class="modal-title" id="peMaskeTitel">Bestätigen</div>
+      <div class="modal-hint" id="peMaskeHinweis"></div>
+      <div class="pe-status-knoepfe" id="peStatusKnoepfe"></div>
+      <div class="modal-grid2">
+        <div><label class="modal-label" for="peTyp">Typ</label><select class="modal-input" id="peTyp"></select></div>
+        <div><label class="modal-label" for="pePerson">Person</label><select class="modal-input" id="pePerson"></select></div>
+      </div>
+      <label class="modal-label" for="peTitel">Titel</label>
+      <input class="modal-input" id="peTitel" type="text" maxlength="200" />
+      <label class="modal-label" for="pePartner">Partner (Absender)</label>
+      <div class="pe-mit-knopf">
+        <select class="modal-input" id="pePartner"></select>
+        <button type="button" class="pe-plus" id="pePartnerNeu" title="Neuen Partner anlegen">+</button>
+      </div>
+      <div class="modal-grid2">
+        <div><label class="modal-label" for="peDatum">Datum</label><input class="modal-input" id="peDatum" type="date" /></div>
+        <div><label class="modal-label" for="peUhrzeit">Uhrzeit</label><input class="modal-input" id="peUhrzeit" type="time" /></div>
+      </div>
+      <div class="modal-grid2">
+        <div><label class="modal-label" for="peFrist">Frist</label><input class="modal-input" id="peFrist" type="date" /></div>
+        <div><label class="modal-label" for="peBetrag">Betrag (€)</label><input class="modal-input" id="peBetrag" type="text" inputmode="decimal" placeholder="0,00" /></div>
+      </div>
+      <label class="modal-label" for="peVerwendung">Verwendungszweck</label>
+      <input class="modal-input" id="peVerwendung" type="text" maxlength="300" />
+      <label class="modal-label" for="peNotiz">Notiz</label>
+      <textarea class="modal-input" id="peNotiz" rows="2"></textarea>
+      <details class="pe-roh" id="peRohDetails">
+        <summary>Erfasster Text</summary>
+        <textarea class="modal-input" id="peRohtext" rows="5"></textarea>
+      </details>
+      <div class="modal-actions" id="peMaskeAktionen"></div>
+    </div>
+  </div>
+
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script>
+/* ===== FF-CORE v1.3 · SEKTION: Basis ===== */
+// ══════════════════════════════════════════════════════════════
+// FF-CORE: gemeinsamer Kern von FamilyFlow (index.html) und Posteingang
+// (posteingang.html). Dieser <script>-Block ist in BEIDEN Dateien
+// zeichengleich enthalten. Änderungen immer in beiden Dateien nachziehen
+// und FF_CORE_VERSION erhöhen – sonst meldet der Versionsvergleich einen
+// Unterschied im Fehlerlog.
+//
+// Vertrag mit der App:
+//  • Die App stellt showToast(text, ms) bereit.
+//  • Die App setzt ffApp.name / ffApp.version.
+//  • Die App hängt sich über ffHooks ein (alle optional):
+//      googleVerbunden()                 – nach erfolgreicher Google-Anmeldung
+//      statusGeaendert()                 – Verbindungsanzeige auffrischen
+//      offeneNachreichen()               – zusätzliche eigene Warteschlangen senden
+//      zusatzOffen() → {name:true}       – zusätzliche offene Bereiche
+//      zusatzSyncZeilen() → [html]       – zusätzliche Zeilen in "Sync & Fehlerlog"
+//      allesSynchronisieren()            – "Jetzt synchronisieren" (sonst alle Bereiche)
+//      nachSyncAnzeigen()                – Ansichten nach "Jetzt synchronisieren"
+//      nachStammdatenAbgleich(tab, items)– nach Abgleich eines Stammdaten-Tabs
+const FF_CORE_VERSION = '1.3';
+const ffApp = { name: 'App', version: '' };
+const ffHooks = {};
+function ffVersionText() {
+  return `${ffApp.name} ${ffApp.version} · FF-CORE ${FF_CORE_VERSION}`;
+}
+// Beide Apps laufen unter derselben Adresse und teilen sich localStorage.
+// Jede App vermerkt ihre Kern-Version; weicht die der anderen App ab,
+// steht ein Hinweis im Fehlerlog.
+function ffPruefeCoreVersion() {
+  const v = LS.get('ff_core_versionen', {});
+  v[ffApp.name] = { core: FF_CORE_VERSION, app: ffApp.version, zeit: new Date().toISOString() };
+  LS.set('ff_core_versionen', v);
+  Object.entries(v).forEach(([name, e]) => {
+    if (name !== ffApp.name && e.core !== FF_CORE_VERSION) {
+      ffLog('fehler', 'app', `FF-CORE-Version weicht ab: ${ffApp.name} hat ${FF_CORE_VERSION}, ${name} ${e.app} hat ${e.core}. Bitte beide Apps neu laden.`);
+    }
+  });
+}
+const LS = {
+  get: (k, def) => { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch { return def; } },
+  set: (k, v)  => localStorage.setItem(k, JSON.stringify(v)),
+};
+// Formatiert ein Date-Objekt als "YYYY-MM-DD" basierend auf der LOKALEN
+// Zeitzone des Geräts -- NICHT über toISOString(), das nach UTC konvertiert
+// und dadurch bei Zeiten nahe Mitternacht auf den falschen Tag springen kann
+// (z.B. Montag 00:00 lokal = Sonntag 22:00 UTC bei Sommerzeit).
+function toLocalDateStr(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+function uid() {
+  return Math.random().toString(36).slice(2, 8);
+}
+// Akzeptiert vollen Link oder reine ID; leer -> null
+function extrahiereSheetId(raw) {
+  const t = (raw || '').trim();
+  if (!t) return null;
+  const m = t.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  return m ? m[1] : t;
+}
+// Google Client-ID ist öffentlich und darf im Code stehen (OAuth-Standard).
+const GOOGLE_CLIENT_ID = '936464755463-i9a3gjjmn6pdfn1eu85tqhv8nvos2njn.apps.googleusercontent.com';
+const GOOGLE_SCOPES = [
+  'https://www.googleapis.com/auth/calendar.readonly',
+  'https://www.googleapis.com/auth/tasks', // Vollzugriff (nicht nur readonly) -- nötig fürs Zurückschreiben beim Abhaken
+  'https://www.googleapis.com/auth/spreadsheets', // Vorrat + Wartung werden über Google Sheets synchronisiert
+].join(' ');
+let googleTokenClient = null;
+let googleAccessToken = LS.get('ff_google_token', null); // { token, expiresAt }
+function isGoogleConnected() {
+  return googleAccessToken && googleAccessToken.expiresAt > Date.now();
+}
+function initGoogleAuth() {
+  if (!window.google || !window.google.accounts) {
+    console.warn('Google Identity Script noch nicht geladen.');
+    return;
+  }
+  googleTokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: GOOGLE_CLIENT_ID,
+    scope: GOOGLE_SCOPES,
+    callback: (resp) => {
+      // Stille Erneuerung (stelleGoogleTokenSicher) wartet auf dieses Ergebnis
+      const warter = _tokenErneuerungWarter;
+      _tokenErneuerungWarter = null;
+
+      if (resp.error) {
+        console.error('Google Auth Fehler:', resp);
+        if (warter) { warter(false); return; }
+        showToast('Google-Anmeldung fehlgeschlagen.');
+        return;
+      }
+      googleAccessToken = {
+        token: resp.access_token,
+        expiresAt: Date.now() + (resp.expires_in * 1000) - 60000,
+      };
+      LS.set('ff_google_token', googleAccessToken);
+      if (warter) { warter(true); renderConnectionsSicher(); return; }
+      ffHooks.googleVerbunden?.();
+    },
+    error_callback: () => {
+      // z.B. Popup blockiert/geschlossen -> wartende Erneuerung beenden
+      const warter = _tokenErneuerungWarter;
+      _tokenErneuerungWarter = null;
+      if (warter) warter(false);
+    },
+  });
+}
+// Google-Anmeldungen gelten nur ~1 Stunde. Vor jedem Schreiben ins Sheet
+// wird geprüft und bei Bedarf still erneuert (ohne erneute Zustimmung).
+// Gibt true zurück, wenn ein gültiges Token vorliegt.
+let _tokenErneuerungWarter = null;
+let _tokenErneuerungLaeuft = null;
+function stelleGoogleTokenSicher() {
+  if (isGoogleConnected()) return Promise.resolve(true);
+  if (!googleTokenClient || !LS.get('ff_google_token', null)) return Promise.resolve(false); // nie verbunden
+  if (_tokenErneuerungLaeuft) return _tokenErneuerungLaeuft; // nur eine Erneuerung gleichzeitig
+
+  _tokenErneuerungLaeuft = new Promise(resolve => {
+    const fertig = ok => { _tokenErneuerungLaeuft = null; resolve(ok); };
+    _tokenErneuerungWarter = fertig;
+    try {
+      googleTokenClient.requestAccessToken({ prompt: '' });
+    } catch (e) {
+      _tokenErneuerungWarter = null; fertig(false); return;
+    }
+    // Sicherheitsnetz, falls Google gar nicht antwortet
+    setTimeout(() => {
+      if (_tokenErneuerungWarter === fertig) { _tokenErneuerungWarter = null; fertig(false); }
+    }, 20000);
+  });
+  return _tokenErneuerungLaeuft;
+}
+// Sync-/Verbindungsstatus hat sich geändert → Anzeigen auffrischen
+function renderConnectionsSicher() {
+  ffHooks.statusGeaendert?.();
+  renderSyncPanelSicher();
+}
+function connectGoogle() {
+  if (!googleTokenClient) { showToast('Google-Login wird noch geladen…'); return; }
+  googleTokenClient.requestAccessToken();
+}
+// Datum-Helfer: TT.MM.JJJJ (Sheet-Anzeige) <-> YYYY-MM-DD (interne Nutzung,
+// gleiches Format wie überall sonst in der App).
+function datumZuSheet(isoDatum) {
+  if (!isoDatum) return '';
+  const [j, m, t] = isoDatum.split('-');
+  return `${t}.${m}.${j}`;
+}
+function datumVonSheet(sheetDatum) {
+  if (!sheetDatum || !String(sheetDatum).trim()) return null;
+  const m = String(sheetDatum).trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/);
+  if (!m) return null;
+  const jahr = m[3].length === 2 ? '20' + m[3] : m[3];
+  return `${jahr}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
+}
+// Ermittelt den tatsächlich zu nutzenden Tab-Namen: bevorzugt den
+// gewünschten Namen ("Vorrat"/"Wartung"); existiert der im Spreadsheet
+// nicht (z.B. heißt er noch "Tabellenblatt1"), wird der ERSTE Tab genommen.
+const _tabNameCache = {};
+// Übersetzt Fehlerantworten der Sheets-API in verständliche Hinweise mit Lösung.
+async function pruefeSheetsAntwort(res) {
+  if (res.ok) return;
+  let detail = '';
+  try { detail = (await res.json())?.error?.message || ''; } catch (e) {}
+  const s = res.status;
+  let text;
+  if (s === 401) {
+    text = 'Google-Anmeldung abgelaufen – bitte ↻ tippen oder Google neu verbinden.';
+  } else if (s === 403 && /has not been used|is disabled|SERVICE_DISABLED|not been enabled/i.test(detail)) {
+    text = 'Die Google Sheets API ist im Google-Cloud-Projekt nicht aktiviert – Cloud Console → APIs & Dienste → Bibliothek → "Google Sheets API" → Aktivieren.';
+  } else if (s === 403 && /scope|insufficient/i.test(detail)) {
+    text = 'Fehlende Berechtigung für Google Sheets – bitte bei Google "Trennen" und neu "Verbinden".';
+  } else if (s === 403) {
+    text = 'Kein Zugriff auf dieses Sheet – gehört es zu einem anderen Google-Konto? Freigeben oder Link prüfen.';
+  } else if (s === 404) {
+    text = 'Sheet nicht gefunden – bitte den Link unter Familie → Google Sheets prüfen.';
+  } else if (s === 400 && /not supported/i.test(detail)) {
+    text = 'Die Datei ist eine Excel-Datei (.xlsx). In Google Sheets "Datei → Als Google Tabellen speichern" wählen und den NEUEN Link eintragen.';
+  } else {
+    text = `Fehler ${s}${detail ? ': ' + detail : ''}`;
+  }
+  throw new Error(text);
+}
+// Letzten Fehler je Bereich merken -> bleibt unter Familie sichtbar
+function merkeSheetsFehler(bereich, text) {
+  const f = LS.get('ff_sheets_fehler', {});
+  if (text) { if (f[bereich] !== text) ffLog('fehler', bereich, text); f[bereich] = text; }
+  else delete f[bereich];
+  LS.set('ff_sheets_fehler', f);
+  renderConnectionsSicher();
+}
+// Gleichzeitige Anfragen für denselben Tab teilen sich EIN Ergebnis (sonst
+// könnten zwei Aufrufe denselben neuen Tab doppelt anlegen wollen).
+const _tabNameLaeuft = {};
+// exakt = true: Tab muss genau so heißen, sonst wird er angelegt (kein
+// Ausweichen auf den ersten Tab).
+function ermittleTabName(spreadsheetId, bevorzugt, exakt = false) {
+  const cacheKey = spreadsheetId + '|' + bevorzugt;
+  if (_tabNameCache[cacheKey]) return Promise.resolve(_tabNameCache[cacheKey]);
+  if (!_tabNameLaeuft[cacheKey]) {
+    _tabNameLaeuft[cacheKey] = ermittleTabNameIntern(spreadsheetId, bevorzugt, exakt)
+      .finally(() => { delete _tabNameLaeuft[cacheKey]; });
+  }
+  return _tabNameLaeuft[cacheKey];
+}
+async function ermittleTabNameIntern(spreadsheetId, bevorzugt, exakt = false) {
+  const cacheKey = spreadsheetId + '|' + bevorzugt;
+
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties.title`;
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${googleAccessToken.token}` } });
+  await pruefeSheetsAntwort(res);
+  const data = await res.json();
+  const titel = (data.sheets || []).map(s => s.properties.title);
+  if (!titel.length) throw new Error('Spreadsheet hat keine Tabs.');
+
+  const treffer = titel.find(t => t.trim().toLowerCase() === bevorzugt.toLowerCase());
+  if (treffer) { _tabNameCache[cacheKey] = treffer; return treffer; }
+
+  // "Regeln" ist ein fester Zusatz-Tab: NIE auf einen anderen Tab ausweichen
+  // (sonst würden die Wartungsdaten überschrieben), sondern neu anlegen.
+  if (exakt || TABS_NUR_EXAKT.includes(bevorzugt)) {
+    await legeSheetTabAn(spreadsheetId, bevorzugt);
+    _tabNameCache[cacheKey] = bevorzugt;
+    return bevorzugt;
+  }
+
+  // Rückfall auf den ersten Tab -- aber nie auf einen der festen Zusatz-Tabs
+  const reserviert = TABS_NUR_EXAKT.map(t => t.toLowerCase());
+  const rueckfall = titel.find(t => !reserviert.includes(t.trim().toLowerCase())) || titel[0];
+  _tabNameCache[cacheKey] = rueckfall;
+  return rueckfall;
+}
+const TABS_NUR_EXAKT = ['Regeln', 'Gegessen'];
+async function legeSheetTabAn(spreadsheetId, titel) {
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ requests: [{ addSheet: { properties: { title: titel } } }] }),
+  });
+  await pruefeSheetsAntwort(res);
+}
+// Tab-Namen mit Leerzeichen/Sonderzeichen müssen in A1-Notation in
+// einfache Anführungszeichen gesetzt werden: 'Tabellenblatt 1'!A1
+function a1(tab, bereich = '') {
+  return `'${tab.replace(/'/g, "''")}'${bereich ? '!' + bereich : ''}`;
+}
+/* ===== FF-CORE v1.3 · SEKTION: Sync-Schicht ===== */
+// ══════════════════════════════════════════════════════════════
+// Tabellen-agnostische Zeilen-Synchronisation zwischen localStorage und
+// Google Sheets. Wird in FamilyFlow UND (später) posteingang.html identisch
+// verwendet -- Änderungen hier immer in beiden Dateien nachziehen und
+// FF_CORE_VERSION erhöhen.
+//
+// Prinzip:
+//  • Jeder Bereich (Vorrat, Wartung, …) meldet sich per registriereSyncBereich()
+//    mit Sheet-ID, Tab, Spaltenliste und Umwandlungsfunktionen an.
+//  • Jede Zeile hat eine ID (Spalte "ID") und einen Zeitstempel
+//    (Spalte "ZuletztGeändert"), den NUR diese Schicht setzt.
+//  • Lokale Änderungen werden sofort erkannt (Vergleich mit dem zuletzt
+//    abgeglichenen Stand = "Basis") und mit Zeitpunkt in einer dauerhaften
+//    Warteschlange (ff_sync_q_<bereich>) vermerkt. Sie überlebt Neustarts
+//    und Offline-Phasen.
+//  • Abgleich: Sheet lesen → Zeile für Zeile zusammenführen → nur wenn sich
+//    etwas geändert hat, zurückschreiben.
+//      - nur lokal geändert      → lokaler Stand
+//      - nur im Sheet geändert   → Sheet-Stand
+//      - beide geändert          → neuerer ZuletztGeändert gewinnt (Konflikt
+//                                  wird im Fehlerlog vermerkt)
+//      - lokal gelöscht          → Zeile entfällt (außer sie wurde danach
+//                                  woanders geändert)
+//      - im Sheet gelöscht       → lokal entfernen (außer lokal geändert)
+//  • Fehler und Konflikte landen im Fehlerlog (Familie → Sync & Fehlerlog).
+//
+// Übergang vom alten Verfahren / nach Backup-Import (noch keine Basis):
+//  • ff_sync_offen[bereich] gesetzt → lokaler Stand ersetzt das Sheet
+//    (nur nach Backup-Import mit "auch ins Sheet" bzw. aus alter Version)
+//  • lokal geändert vor 1. Abgleich → lokale Zeilen gewinnen, nur im Sheet
+//                                     stehende Zeilen bleiben erhalten
+//  • Sheet leer, lokal Daten        → lokaler Stand wird hochgeladen
+//  • sonst                          → Sheet-Stand wird übernommen
+
+// ── FEHLERLOG ─────────────────────────────────────────────────
+// art: 'fehler' | 'konflikt' | 'info'
+const FEHLERLOG_MAX = 200;
+// Beim Seitenwechsel (z. B. FamilyFlow → Posteingang) bricht der Browser
+// laufende Anfragen ab. Das ist kein echter Fehler – die Änderungen bleiben
+// in der Warteschlange – und soll den Fehlerlog nicht füllen.
+let _ffSeiteVerlassen = false;
+window.addEventListener('pagehide', () => { _ffSeiteVerlassen = true; });
+window.addEventListener('pageshow', () => { _ffSeiteVerlassen = false; });
+function ffLog(art, bereich, text) {
+  if (art === 'fehler' && _ffSeiteVerlassen) return;
+  try {
+    const log = LS.get('ff_fehlerlog', []);
+    const jetzt = new Date().toISOString();
+    const letzte = log[0];
+    if (letzte && letzte.art === art && letzte.bereich === bereich && letzte.text === text) {
+      letzte.anzahl = (letzte.anzahl || 1) + 1;
+      letzte.zeit = jetzt;
+    } else {
+      log.unshift({ zeit: jetzt, art, bereich, text: String(text).slice(0, 500) });
+    }
+    LS.set('ff_fehlerlog', log.slice(0, FEHLERLOG_MAX));
+  } catch (e) {
+    console.error('Fehlerlog konnte nicht geschrieben werden:', e);
+  }
+  renderSyncPanelSicher();
+}
+
+// Unerwartete Skriptfehler nicht still verschlucken
+window.addEventListener('error', (e) => {
+  if (!e.message) return;
+  ffLog('fehler', 'app', `${e.message}${e.lineno ? ` (Zeile ${e.lineno})` : ''}`);
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const grund = e.reason?.message || String(e.reason || 'unbekannt');
+  ffLog('fehler', 'app', `Unbehandelter Fehler: ${grund}`);
+});
+
+// ── REGISTRIERUNG ─────────────────────────────────────────────
+// cfg = {
+//   label:       'Vorrat'                       (Anzeige)
+//   sheetId:     () => 'abc…' | null            (Spreadsheet-ID)
+//   tab:         'Vorrat'                       (bevorzugter Tab-Name)
+//   spalten:     ['ID', …, 'ZuletztGeändert', …] (Reihenfolge im Sheet)
+//   lesen:       () => [items]                  (lokaler Stand)
+//   schreiben:   (items) => void                (lokal speichern)
+//   zuZeile:     (item) => [werte]              (in Spaltenreihenfolge)
+//   vonZeile:    ([werte]) => item | null
+//   titel:       (item) => 'Text'               (optional, für Meldungen)
+//   idPraefix:   'vr_'                          (optional, für Zeilen ohne ID)
+//   idSpalte:    'ID'                           (optional, z.B. 'Schlüssel')
+//   tabExakt:    true                           (optional: Tab nie ersetzen)
+//   gruppe:      'Stammdaten'                   (optional: Sammelzeile in der Anzeige)
+//   nachAbgleich:(items) => void                (optional)
+// }
+const _syncBereiche = {};
+function registriereSyncBereich(name, cfg) {
+  cfg.idSpalte = cfg.idSpalte || 'ID';
+  if (cfg.spalten.indexOf(cfg.idSpalte) < 0 || cfg.spalten.indexOf('ZuletztGeändert') < 0) {
+    throw new Error(`Sync-Bereich ${name}: Spalten "${cfg.idSpalte}" und "ZuletztGeändert" sind Pflicht.`);
+  }
+  _syncBereiche[name] = cfg;
+  SYNC_LABEL[name] = cfg.label;
+}
+// Bereiche der jeweils anderen App sind hier nicht registriert → Namen vorbelegen
+const SYNC_LABEL = { gegessen: 'Gegessen', app: 'App', google: 'Google', pe_eingang: 'Posteingang' };
+
+// ── SPEICHER: Basis, Warteschlange, Status ────────────────────
+const syncKey = (art, name) => `ff_sync_${art}_${name}`;
+function ladeSyncBasis(name)       { return LS.get(syncKey('basis', name), null); }
+function ladeSyncQueue(name)       { return LS.get(syncKey('q', name), null) || { aend: {}, loesch: {} }; }
+function speichereSyncQueue(name, q) {
+  if (!Object.keys(q.aend).length && !Object.keys(q.loesch).length) localStorage.removeItem(syncKey('q', name));
+  else LS.set(syncKey('q', name), q);
+}
+function getSyncStatus() { return LS.get('ff_sync_status', {}); }
+function setzeSyncStatus(name, teil) {
+  const s = getSyncStatus();
+  s[name] = { ...(s[name] || {}), ...teil };
+  LS.set('ff_sync_status', s);
+}
+
+// "Ersetzen"-Markierung (altes Verfahren, Backup-Import): lokaler Stand
+// ersetzt beim nächsten Abgleich das Sheet komplett.
+function ladeOffenFlags() { return LS.get('ff_sync_offen', {}); }
+function setzeOffenFlag(name, an) {
+  const o = ladeOffenFlags();
+  if (an) o[name] = o[name] || Date.now(); else delete o[name];
+  LS.set('ff_sync_offen', o);
+}
+
+// Anzahl noch nicht übertragener Änderungen je Bereich
+function offeneAenderungen(name) {
+  const q = ladeSyncQueue(name);
+  const n = Object.keys(q.aend).length + Object.keys(q.loesch).length;
+  return n || (ladeOffenFlags()[name] ? 1 : 0);
+}
+// Kompatibel zur bisherigen Anzeige: { bereich: true } für alles Offene
+function getSyncOffen() {
+  const o = { ...ladeOffenFlags() };
+  Object.keys(_syncBereiche).forEach(n => {
+    if (!_syncBereiche[n].sheetId()) { if (n in o) delete o[n]; return; }
+    if (offeneAenderungen(n)) o[n] = true;
+  });
+  Object.assign(o, ffHooks.zusatzOffen?.() || {});
+  return o;
+}
+
+// ── HILFSFUNKTIONEN ───────────────────────────────────────────
+function normZelle(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
+  return String(v).trim();
+}
+function zeilenHash(zeile, ohneIdx = -1) {
+  return zeile.map((v, i) => (i === ohneIdx ? '' : normZelle(v))).join('␟');
+}
+function auffuellen(zeile, n) {
+  const z = (zeile || []).slice(0, n);
+  while (z.length < n) z.push('');
+  return z;
+}
+// Spalten über die Kopfzeile finden (Groß/klein egal). Fehlt eine Spalte
+// in einer vorhandenen Kopfzeile, bleibt sie leer (-1) -- so wird nie der
+// Wert einer anderen Spalte übernommen. Ganz ohne Kopfzeile: Position.
+function spaltenIndex(kopf, spalten) {
+  const k = (kopf || []).map(s => normZelle(s).toLowerCase());
+  const hatKopf = k.some(Boolean);
+  return spalten.map((s, i) => { const j = k.indexOf(s.toLowerCase()); return j >= 0 ? j : (hatKopf ? -1 : i); });
+}
+
+// Liest einen Tab roh. UNFORMATTED_VALUE: Zahlen kommen als Zahl zurück
+// (nicht als "1,5" je nach Sheet-Gebietsschema), Datumswerte als Text.
+async function sheetsLeseTab(spreadsheetId, tab) {
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(tab))}`
+    + '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING';
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${googleAccessToken.token}` } });
+  await pruefeSheetsAntwort(res);
+  return (await res.json()).values || [];
+}
+
+// Schreibt einen Tab komplett (Kopfzeile + Daten) und leert überzählige Zeilen.
+async function sheetsSchreibeTab(spreadsheetId, tab, alleZeilen, spaltenAnzahl) {
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(tab, 'A1'))}?valueInputOption=RAW`;
+  const res = await fetch(url, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ values: alleZeilen }),
+  });
+  await pruefeSheetsAntwort(res);
+  const letzteSpalte = String.fromCharCode(64 + Math.min(26, Math.max(spaltenAnzahl, 1)));
+  const clearUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(tab, `A${alleZeilen.length + 1}:${letzteSpalte}5000`))}:clear`;
+  const clearRes = await fetch(clearUrl, { method: 'POST', headers: { Authorization: `Bearer ${googleAccessToken.token}` } })
+    .catch(e => ({ ok: false, status: 0, statusText: e.message }));
+  if (!clearRes.ok) ffLog('fehler', 'google', `Überzählige Zeilen in "${tab}" konnten nicht geleert werden (${clearRes.status || clearRes.statusText}).`);
+  LS.set('ff_sheets_zuletzt_geschrieben', new Date().toISOString());
+}
+
+// Schreibt nur einzelne Zeilen (per Zeilennummer) und hängt neue an.
+async function sheetsSchreibeZeilen(spreadsheetId, tab, updates, neu, spaltenAnzahl) {
+  const letzteSpalte = String.fromCharCode(64 + Math.min(26, Math.max(spaltenAnzahl, 1)));
+  const kopf = { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' };
+  if (updates.length) {
+    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchUpdate`, {
+      method: 'POST', headers: kopf,
+      body: JSON.stringify({
+        valueInputOption: 'RAW',
+        data: updates.map(u => ({ range: a1(tab, `A${u.nr}:${letzteSpalte}${u.nr}`), values: [u.zeile] })),
+      }),
+    });
+    await pruefeSheetsAntwort(res);
+  }
+  if (neu.length) {
+    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(tab, 'A1'))}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
+      method: 'POST', headers: kopf, body: JSON.stringify({ values: neu }),
+    });
+    await pruefeSheetsAntwort(res);
+  }
+  LS.set('ff_sheets_zuletzt_geschrieben', new Date().toISOString());
+}
+
+// ── LOKALE ÄNDERUNGEN ERFASSEN ────────────────────────────────
+// Vergleicht den lokalen Stand mit der Basis und vermerkt geänderte, neue
+// und gelöschte Zeilen mit Zeitstempel in der Warteschlange.
+function erfasseLokaleAenderungen(name) {
+  const cfg = _syncBereiche[name];
+  if (!cfg || !cfg.sheetId()) return;
+  // Noch nie abgeglichen: alle lokalen Zeilen gelten als geändert, aber
+  // nichts als gelöscht (Zeilen, die nur im Sheet stehen, bleiben erhalten).
+  const ohneBasis = !ladeSyncBasis(name);
+  const basis = ladeSyncBasis(name) || {};
+  const idIdx = cfg.spalten.indexOf(cfg.idSpalte), tsIdx = cfg.spalten.indexOf('ZuletztGeändert');
+  const q = ladeSyncQueue(name);
+  const jetzt = new Date().toISOString();
+  const gesehen = new Set();
+  cfg.lesen().forEach(item => {
+    const zeile = auffuellen(cfg.zuZeile(item), cfg.spalten.length);
+    const id = normZelle(zeile[idIdx]);
+    if (!id) return;
+    gesehen.add(id);
+    const h = zeilenHash(zeile, tsIdx);
+    if (!basis[id] || basis[id].l !== h) {
+      if (!q.aend[id] || q.aend[id].h !== h) q.aend[id] = { ts: jetzt, h };
+      delete q.loesch[id];
+    } else {
+      delete q.aend[id]; // auf den abgeglichenen Stand zurückgeändert
+    }
+  });
+  if (!ohneBasis) Object.keys(basis).forEach(id => { if (!gesehen.has(id) && !q.loesch[id]) q.loesch[id] = jetzt; });
+  Object.keys(q.aend).forEach(id => { if (!gesehen.has(id)) delete q.aend[id]; });
+  speichereSyncQueue(name, q);
+}
+
+// ── ABGLEICH ──────────────────────────────────────────────────
+// Je Bereich läuft höchstens ein Abgleich, ein weiterer wird angehängt
+// (mehrere schnelle Änderungen → ein Nachlauf statt vieler).
+const _syncLauf = {};
+function synchronisiereBereich(name) {
+  const s = (_syncLauf[name] = _syncLauf[name] || { lauf: null, wartend: null });
+  if (!s.lauf) {
+    s.lauf = _synchronisiereMitWiederholung(name).finally(() => { s.lauf = null; });
+    return s.lauf;
+  }
+  if (!s.wartend) {
+    s.wartend = s.lauf.catch(() => {}).then(() => { s.wartend = null; return synchronisiereBereich(name); });
+  }
+  return s.wartend;
+}
+
+async function _synchronisiereMitWiederholung(name) {
+  for (let versuch = 0; versuch < 3; versuch++) {
+    const ergebnis = await _synchronisiere(name);
+    if (ergebnis !== 'nochmal') return ergebnis;
+  }
+  ffLog('info', name, 'Sheet wurde gerade gleichzeitig geändert – Abgleich wird in Kürze wiederholt.');
+  return false;
+}
+
+// Gibt true (abgeglichen), false (nicht möglich/Fehler) oder 'nochmal'
+// (während des Abgleichs lokal geändert) zurück.
+async function _synchronisiere(name) {
+  const cfg = _syncBereiche[name];
+  const spreadsheetId = cfg?.sheetId();
+  if (!spreadsheetId) return false;
+
+  // Anderes Sheet als beim letzten Abgleich? Dann gilt der alte
+  // Abgleichstand nicht mehr (Übergangsregeln wie beim ersten Mal).
+  const sheetMerker = LS.get(syncKey('sheet', name), null);
+  if (sheetMerker && sheetMerker !== spreadsheetId) {
+    localStorage.removeItem(syncKey('basis', name));
+    localStorage.removeItem(syncKey('q', name));
+  }
+
+  erfasseLokaleAenderungen(name);
+  if (!(await stelleGoogleTokenSicher())) {
+    if (offeneAenderungen(name)) {
+      showToast(`${cfg.label}: lokal gespeichert – wird beim nächsten Verbinden übertragen.`);
+    }
+    setzeSyncStatus(name, { offline: true });
+    renderConnectionsSicher();
+    return false;
+  }
+
+  const n = cfg.spalten.length;
+  const idIdx = cfg.spalten.indexOf(cfg.idSpalte), tsIdx = cfg.spalten.indexOf('ZuletztGeändert');
+  const titelVon = (item, zeile) => (item && cfg.titel ? cfg.titel(item) : normZelle(zeile?.[1])) || '(ohne Titel)';
+  const lokalSignatur = () => cfg.lesen().map(i => zeilenHash(auffuellen(cfg.zuZeile(i), n), tsIdx)).join('\n');
+
+  try {
+    setzeSyncStatus(name, { laeuft: true });
+    const tab = await ermittleTabName(spreadsheetId, cfg.tab, !!cfg.tabExakt);
+    const roh = await sheetsLeseTab(spreadsheetId, tab);
+
+    // Lokale Änderungen, die während des Lesens passiert sind, einbeziehen
+    erfasseLokaleAenderungen(name);
+    const signaturVorher = lokalSignatur();
+
+    // ── Sheet-Zeilen aufbereiten
+    const kopf = roh[0] || [];
+    const idx = spaltenIndex(kopf, cfg.spalten);
+    const kopfPasst = zeilenHash(auffuellen(kopf, n)) === zeilenHash(cfg.spalten);
+    if (roh.length && !kopfPasst) {
+      const fehlend = cfg.spalten.filter(s => !kopf.some(k => normZelle(k).toLowerCase() === s.toLowerCase()));
+      if (fehlend.length) ffLog('info', name, `Kopfzeile im Tab "${tab}" ergänzt/korrigiert (fehlte: ${fehlend.join(', ')}).`);
+    }
+    // komplett = ganzen Tab neu schreiben (Kopfzeile falsch, doppelte IDs,
+    // gelöschte Zeilen). Sonst werden nur geänderte Zeilen gezielt
+    // überschrieben und neue angehängt -- so bleiben gleichzeitige
+    // Änderungen anderer Geräte an anderen Zeilen unangetastet.
+    let komplett = !roh.length || !kopfPasst;
+    const remoteMap = new Map();
+    roh.slice(1).forEach((r, i) => {
+      const z = idx.map(j => (r[j] === undefined ? '' : r[j]));
+      if (z.every(v => normZelle(v) === '')) return; // Leerzeile
+      let rid = normZelle(z[idIdx]), idNeu = false;
+      if (!rid) { rid = (cfg.idPraefix || 'id_') + uid(); z[idIdx] = rid; idNeu = true; }
+      const eintrag = { id: rid, nr: i + 2, idNeu, zeile: z, ts: Date.parse(normZelle(z[tsIdx])) || 0, h: zeilenHash(z, tsIdx) };
+      const alt = remoteMap.get(rid);
+      if (alt) {
+        komplett = true;
+        ffLog('info', name, `Doppelte ID ${rid} im Sheet – neuere Zeile behalten.`);
+        if (alt.ts >= eintrag.ts) return;
+      }
+      remoteMap.set(rid, eintrag);
+    });
+    const remote = [...remoteMap.values()];
+
+    // ── Lokalen Stand aufbereiten
+    const lokalMap = new Map();
+    cfg.lesen().forEach(item => {
+      const z = auffuellen(cfg.zuZeile(item), n);
+      const id = normZelle(z[idIdx]);
+      if (id && !lokalMap.has(id)) lokalMap.set(id, { item, zeile: z, h: zeilenHash(z, tsIdx) });
+    });
+
+    const gespeicherteBasis = ladeSyncBasis(name);
+    const basis = gespeicherteBasis || {};
+    const q = ladeSyncQueue(name);
+    const hatQueue = Object.keys(q.aend).length + Object.keys(q.loesch).length > 0;
+    const jetztIso = new Date().toISOString();
+    let modus = 'normal';
+    if (ladeOffenFlags()[name]) modus = 'lokal';             // Backup-Import: ersetzen
+    else if (!gespeicherteBasis && !hatQueue) modus = (!remote.length && lokalMap.size) ? 'lokal' : 'sheet';
+
+    const ausgabe = []; // { id, zeile, item|null }
+    const vonLokal = (id, ts) => {
+      const l = lokalMap.get(id);
+      const z = [...l.zeile];
+      z[tsIdx] = ts;
+      ausgabe.push({ id, zeile: z, item: l.item });
+    };
+    const vonSheet = (r) => {
+      const l = lokalMap.get(r.id);
+      // Inhalt identisch → lokales Objekt behalten (evtl. Zusatzfelder bleiben)
+      ausgabe.push({ id: r.id, zeile: r.zeile, item: (l && l.h === r.h) ? l.item : null });
+    };
+
+    if (modus === 'lokal') {
+      lokalMap.forEach((l, id) => {
+        const r = remoteMap.get(id);
+        if (r && r.h === l.h) vonSheet(r); else vonLokal(id, jetztIso);
+      });
+    } else if (modus === 'sheet') {
+      remote.forEach(vonSheet);
+    } else {
+      remote.forEach(r => {
+        const b = basis[r.id];
+        const remoteGeaendert = !b || b.r !== r.h;
+        const geloeschtAm = q.loesch[r.id];
+        const aenderung = q.aend[r.id];
+        const l = lokalMap.get(r.id);
+
+        if (geloeschtAm) {
+          if (remoteGeaendert && r.ts > Date.parse(geloeschtAm)) {
+            vonSheet(r);
+            ffLog('konflikt', name, `„${titelVon(null, r.zeile)}“ wurde hier gelöscht, auf einem anderen Gerät aber später geändert – Eintrag bleibt erhalten.`);
+          }
+          return; // Zeile entfällt
+        }
+        if (aenderung && l) {
+          if (r.h === l.h) { vonSheet(r); return; } // beide gleich geändert
+          if (remoteGeaendert && r.ts > Date.parse(aenderung.ts)) {
+            vonSheet(r);
+            ffLog('konflikt', name, `„${titelVon(l.item)}“ wurde auf zwei Geräten geändert – neuerer Stand aus dem Sheet übernommen, lokale Änderung verworfen.`);
+          } else {
+            vonLokal(r.id, aenderung.ts);
+            if (remoteGeaendert) ffLog('konflikt', name, `„${titelVon(l.item)}“ wurde auf zwei Geräten geändert – neuerer lokaler Stand gewinnt.`);
+          }
+          return;
+        }
+        vonSheet(r);
+      });
+      lokalMap.forEach((l, id) => {
+        if (remoteMap.has(id)) return;
+        if (q.aend[id]) {
+          vonLokal(id, q.aend[id].ts);
+          if (basis[id]) ffLog('konflikt', name, `„${titelVon(l.item)}“ wurde woanders gelöscht, hier aber geändert – Eintrag wiederhergestellt.`);
+        } else if (!basis[id]) {
+          vonLokal(id, jetztIso); // ohne Vermerk neu (sollte nicht vorkommen)
+        }
+        // sonst: im Sheet gelöscht → lokal entfernen
+      });
+    }
+
+    // ── Was muss ins Sheet?
+    const ausgabeIds = new Set(ausgabe.map(a => a.id));
+    if (remote.some(r => !ausgabeIds.has(r.id))) komplett = true; // Zeilen entfallen
+    const updates = [], neu = [];
+    ausgabe.forEach(a => {
+      const r = remoteMap.get(a.id);
+      if (!r) neu.push(a.zeile);
+      else if (r.idNeu || zeilenHash(a.zeile) !== zeilenHash(r.zeile)) updates.push({ nr: r.nr, zeile: a.zeile });
+    });
+    const mussSchreiben = komplett || updates.length > 0 || neu.length > 0;
+
+    if (mussSchreiben) {
+      if (lokalSignatur() !== signaturVorher) return 'nochmal';
+      // Unmittelbar vor dem Schreiben prüfen, ob ein anderes Gerät das
+      // Sheet inzwischen geändert hat -- dann neu zusammenführen.
+      const kontrolle = await sheetsLeseTab(spreadsheetId, tab);
+      if (JSON.stringify(kontrolle) !== JSON.stringify(roh)) return 'nochmal';
+      if (lokalSignatur() !== signaturVorher) return 'nochmal';
+      if (komplett) await sheetsSchreibeTab(spreadsheetId, tab, [cfg.spalten, ...ausgabe.map(a => a.zeile)], n);
+      else await sheetsSchreibeZeilen(spreadsheetId, tab, updates, neu, n);
+    }
+
+    // Während des Schreibens lokal geändert? Dann nicht überschreiben,
+    // sondern neu abgleichen (die Änderung steht bereits in der Warteschlange).
+    if (lokalSignatur() !== signaturVorher) return 'nochmal';
+
+    // ── Lokal übernehmen + neue Basis
+    const neueBasis = {};
+    const items = [];
+    ausgabe.forEach(a => {
+      const item = a.item || cfg.vonZeile(a.zeile);
+      if (!item) return;
+      items.push(item);
+      neueBasis[a.id] = { l: zeilenHash(auffuellen(cfg.zuZeile(item), n), tsIdx), r: zeilenHash(a.zeile, tsIdx) };
+    });
+    cfg.schreiben(items);
+    LS.set(syncKey('basis', name), neueBasis);
+    LS.set(syncKey('sheet', name), spreadsheetId);
+    localStorage.removeItem(syncKey('q', name));
+    setzeOffenFlag(name, false);
+    setzeSyncStatus(name, { ok: new Date().toISOString(), offline: false, laeuft: false, geschrieben: mussSchreiben, zeilen: items.length });
+    merkeSheetsFehler(name, null);
+    if (cfg.nachAbgleich) {
+      try { cfg.nachAbgleich(items); }
+      catch (e) { ffLog('fehler', name, `Nach dem Abgleich: ${e.message}`); }
+    }
+    return true;
+  } catch (err) {
+    console.error(`${cfg.label}: Abgleich mit Sheets fehlgeschlagen:`, err);
+    showToast(`${cfg.label}: ${err.message} (lokal gesichert)`, 8000);
+    merkeSheetsFehler(name, err.message);
+    return false;
+  } finally {
+    setzeSyncStatus(name, { laeuft: false });
+    renderConnectionsSicher();
+  }
+}
+
+// Lokale Änderung melden: sofort vermerken, dann abgleichen.
+function meldeAenderung(name) {
+  erfasseLokaleAenderungen(name);
+  renderConnectionsSicher();
+  return synchronisiereBereich(name);
+}
+
+// Alle registrierten Bereiche (mit Sheet) abgleichen
+function synchronisiereAlle() {
+  return Promise.all(Object.keys(_syncBereiche)
+    .filter(n => _syncBereiche[n].sheetId())
+    .map(n => synchronisiereBereich(n)));
+}
+
+// Offene Änderungen automatisch nachreichen: wenn das Gerät wieder online
+// ist, und regelmäßig, solange die Google-Anmeldung gültig ist.
+function sendeOffeneAenderungen() {
+  Object.keys(_syncBereiche).forEach(n => {
+    if (_syncBereiche[n].sheetId() && offeneAenderungen(n)) synchronisiereBereich(n);
+  });
+  ffHooks.offeneNachreichen?.();
+}
+window.addEventListener('online', () => {
+  ffLog('info', 'app', 'Wieder online – offene Änderungen werden übertragen.');
+  sendeOffeneAenderungen();
+});
+setInterval(() => { if (isGoogleConnected() && navigator.onLine !== false) sendeOffeneAenderungen(); }, 60 * 1000);
+
+// Wird beim Backup-Import aufgerufen: Abgleichstand vergessen, damit der
+// nächste Abgleich nach den Übergangsregeln (siehe oben) läuft.
+function vergesseSyncStand() {
+  const weg = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && (k.startsWith('ff_sync_basis_') || k.startsWith('ff_sync_q_') || k.startsWith('ff_sync_sheet_'))) weg.push(k);
+  }
+  weg.forEach(k => localStorage.removeItem(k));
+}
+
+// ── SYNC & FEHLERLOG: Anzeige ─────────────────────────────────
+// Erwartet (optional) die Elemente #syncPanel, #syncBereiche, #syncLog,
+// #syncVersion, #syncJetztBtn, #syncLogKopierenBtn, #syncLogLeerenBtn.
+function formatZeitKurz(iso) {
+  if (!iso) return '–';
+  const d = new Date(iso);
+  if (isNaN(d)) return '–';
+  const heute = toLocalDateStr(new Date()) === toLocalDateStr(d);
+  return heute
+    ? d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+function escHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function renderSyncPanelSicher() {
+  if (document.getElementById('syncPanel')) renderSyncPanel();
+}
+function renderSyncPanel() {
+  const el = document.getElementById('syncPanel');
+  if (!el) return;
+  const status = getSyncStatus();
+  const fehler = LS.get('ff_sheets_fehler', {});
+  // Bereiche mit "gruppe" (z.B. Stammdaten) werden zu einer Zeile zusammengefasst
+  const eintraege = [];
+  Object.keys(_syncBereiche).filter(n => _syncBereiche[n].sheetId()).forEach(n => {
+    const g = _syncBereiche[n].gruppe;
+    const vorhanden = g && eintraege.find(e => e.label === g);
+    if (vorhanden) vorhanden.namen.push(n);
+    else eintraege.push({ label: g || _syncBereiche[n].label, namen: [n] });
+  });
+  const zeilen = eintraege.map(({ label, namen }) => {
+    const st = namen.map(n => status[n] || {});
+    const offen = namen.reduce((sum, n) => sum + offeneAenderungen(n), 0);
+    const okZeiten = st.map(s => s.ok);
+    const ok = okZeiten.every(Boolean) ? okZeiten.sort()[0] : null;
+    let klasse = 'ok', text = `✓ ${formatZeitKurz(ok)}`;
+    if (namen.some(n => fehler[n])) { klasse = 'fehler'; text = '⚠ Fehler'; }
+    else if (st.some(s => s.laeuft)) { klasse = 'laeuft'; text = '⟳ läuft…'; }
+    else if (offen) { klasse = 'offen'; text = `⏳ ${offen} offen`; }
+    else if (!ok) { klasse = 'offen'; text = 'noch nicht abgeglichen'; }
+    return `<div class="sync-zeile"><span class="sync-name">${escHtml(label)}</span><span class="sync-wert ${klasse}">${text}</span></div>`;
+  });
+  zeilen.push(...(ffHooks.zusatzSyncZeilen?.() || []));
+  document.getElementById('syncBereiche').innerHTML = zeilen.length
+    ? zeilen.join('')
+    : '<div class="sync-leer">Noch kein Google Sheet verbunden.</div>';
+
+  const log = LS.get('ff_fehlerlog', []);
+  const symbol = { fehler: '⚠', konflikt: '⇄', info: 'ℹ' };
+  document.getElementById('syncLog').innerHTML = log.length
+    ? log.slice(0, 50).map(e => `<div class="sync-log-eintrag ${e.art}">
+        <span class="sync-log-zeit">${formatZeitKurz(e.zeit)}</span>
+        <span class="sync-log-text">${symbol[e.art] || '•'} <b>${escHtml(SYNC_LABEL[e.bereich] || e.bereich)}:</b> ${escHtml(e.text)}${e.anzahl > 1 ? ` <i>(${e.anzahl}×)</i>` : ''}</span>
+      </div>`).join('')
+    : '<div class="sync-leer">Keine Meldungen.</div>';
+  document.getElementById('syncVersion').textContent = ffVersionText();
+}
+function setupSyncPanel() {
+  document.getElementById('syncJetztBtn').onclick = async () => {
+    if (!(await stelleGoogleTokenSicher())) {
+      showToast('Google-Anmeldung nötig – bitte bei Google auf "Verbinden".');
+      return;
+    }
+    showToast('Synchronisiere…');
+    if (ffHooks.allesSynchronisieren) await ffHooks.allesSynchronisieren();
+    else await synchronisiereAlle();
+    ffHooks.nachSyncAnzeigen?.();
+    showToast(Object.keys(getSyncOffen()).length ? 'Teilweise übertragen – siehe Fehlerlog.' : 'Alles synchron ✓');
+  };
+  document.getElementById('syncLogKopierenBtn').onclick = async () => {
+    const log = LS.get('ff_fehlerlog', []);
+    const text = [ffVersionText(),
+      ...log.map(e => `${e.zeit} [${e.art}] ${SYNC_LABEL[e.bereich] || e.bereich}: ${e.text}${e.anzahl > 1 ? ` (${e.anzahl}×)` : ''}`)].join('\n');
+    try { await navigator.clipboard.writeText(text); showToast('Fehlerlog kopiert ✓'); }
+    catch (e) { showToast('Kopieren nicht möglich.'); }
+  };
+  document.getElementById('syncLogLeerenBtn').onclick = () => {
+    if (!confirm('Fehlerlog leeren?')) return;
+    LS.set('ff_fehlerlog', []);
+    renderSyncPanel();
+  };
+}
+/* ===== ENDE FF-CORE · SEKTION: Sync-Schicht ===== */
+
+/* ===== FF-CORE v1.3 · SEKTION: Stammdaten ===== */
+// ══════════════════════════════════════════════════════════════
+// Zentrales Sheet "Stammdaten" für FamilyFlow und Posteingang. Jeder Tab ist
+// ein eigener Sync-Bereich (sd_<tab>) und liegt lokal unter localStorage
+// "sd_<tab>" als Liste von Objekten, deren Schlüssel genau die
+// Spaltennamen sind ({ ID, Name, Kürzel, … }). Gelöscht wird nie, sondern
+// Aktiv = FALSE gesetzt.
+// Die ID des Stammdaten-Sheets steht in sd_config.stammdatenId, alle
+// übrigen IDs im Tab "Konfiguration".
+const SD_TABS = {
+  konfiguration: { tab: 'Konfiguration', idSpalte: 'Schlüssel', spalten: ['Schlüssel', 'Wert', 'ZuletztGeändert'] },
+  personen:      { tab: 'Personen',      spalten: ['ID', 'Name', 'Kürzel', 'Rolle', 'Geburtstag', 'Farbe', 'Aktiv', 'ZuletztGeändert'] },
+  partner:       { tab: 'Partner',       spalten: ['ID', 'Name', 'Typ', 'Suchbegriffe', 'StandardTyp', 'StandardPersonID', 'StandardKalenderID', 'Aktiv', 'ZuletztGeändert'] },
+  kalender:      { tab: 'Kalender',      spalten: ['ID', 'Bezeichnung', 'GoogleKalenderID', 'Verwendung', 'Standard', 'Aktiv', 'ZuletztGeändert'] }, // Aktiv ergänzt (S2)
+  lagerorte:     { tab: 'Lagerorte',     spalten: ['ID', 'Name', 'Sortierung', 'Aktiv', 'ZuletztGeändert'] },
+  auswahllisten: { tab: 'Auswahllisten', spalten: ['ID', 'Liste', 'Wert', 'Sortierung', 'Aktiv', 'ZuletztGeändert'] },
+  vorgaben:      { tab: 'Vorgaben',      spalten: ['ID', 'MerkmalTyp', 'Merkmal', 'ZielTyp', 'ZielPersonID', 'ZielPartnerID', 'Herkunft', 'Treffer', 'ZuletztBenutzt', 'Aktiv', 'ZuletztGeändert'] },
+  kategorien:    { tab: 'Kategorien',    spalten: ['ID', 'Name', 'Sortierung', 'Aktiv', 'ZuletztGeändert'] }, // vorbereitet, noch ungenutzt (A1)
+};
+const sdKey = (name) => 'sd_' + name;
+function sdSheetId() { return LS.get('sd_config', {})?.stammdatenId || null; }
+function sdListe(name) { return LS.get(sdKey(name), []); }
+function sdIstAktiv(eintrag) { return normZelle(eintrag?.Aktiv).toUpperCase() !== 'FALSE'; }
+function sdAktive(name) { return sdListe(name).filter(sdIstAktiv); }
+
+// Alle Tabs bei der Sync-Schicht anmelden
+Object.entries(SD_TABS).forEach(([name, t]) => {
+  const tsIdx = t.spalten.indexOf('ZuletztGeändert');
+  registriereSyncBereich('sd_' + name, {
+    label: t.tab,
+    gruppe: 'Stammdaten',
+    sheetId: sdSheetId,
+    tab: t.tab,
+    tabExakt: true,
+    idSpalte: t.idSpalte || 'ID',
+    spalten: t.spalten,
+    idPraefix: name.slice(0, 2) + '_',
+    lesen: () => sdListe(name),
+    schreiben: (items) => LS.set(sdKey(name), items),
+    zuZeile: (o) => t.spalten.map((sp, i) => (i === tsIdx ? '' : (o[sp] ?? ''))),
+    vonZeile: (z) => {
+      const o = {};
+      t.spalten.forEach((sp, i) => { o[sp] = z[i] ?? ''; });
+      return normZelle(o[t.idSpalte || 'ID']) ? o : null;
+    },
+    titel: (o) => normZelle(o.Name || o.Bezeichnung || o.Merkmal || o.Wert || o.Schlüssel || o.ID),
+    nachAbgleich: (items) => ffHooks.nachStammdatenAbgleich?.(name, items),
+  });
+});
+const SD_BEREICHE = Object.keys(SD_TABS).map(n => 'sd_' + n);
+
+function synchronisiereStammdaten() {
+  if (!sdSheetId()) return Promise.resolve();
+  // Konfiguration zuerst (kann Vorrat-/Wartung-Sheet setzen), dann der Rest
+  return synchronisiereBereich('sd_konfiguration')
+    .then(() => Promise.all(SD_BEREICHE.filter(b => b !== 'sd_konfiguration').map(b => synchronisiereBereich(b))));
+}
+
+// ── KONFIGURATION ─────────────────────────────────────────────
+function sdKonfig(schluessel) {
+  const e = sdListe('konfiguration').find(k => normZelle(k['Schlüssel']) === schluessel);
+  return e ? normZelle(e.Wert) || null : null;
+}
+function sdSetzeKonfig(werte) { // { Schlüssel: Wert, … }
+  if (!sdSheetId()) return;
+  const liste = sdListe('konfiguration');
+  let geaendert = false;
+  Object.entries(werte).forEach(([k, w]) => {
+    const wert = w ?? '';
+    const e = liste.find(x => normZelle(x['Schlüssel']) === k);
+    if (e) { if (normZelle(e.Wert) !== normZelle(wert)) { e.Wert = wert; geaendert = true; } }
+    else if (wert !== '') { liste.push({ 'Schlüssel': k, Wert: wert }); geaendert = true; }
+  });
+  if (geaendert) { LS.set(sdKey('konfiguration'), liste); meldeAenderung('sd_konfiguration'); }
+}
+
+function sdNeueId(praefix) { return praefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+// Kürzel: kürzester eindeutiger Namensanfang (S, ST, STE), sonst
+// Wortanfänge (z. B. "Person 2" → P2), sonst kompakter Name.
+function sdKuerzel(name, alleNamen) {
+  const n = String(name || '').trim();
+  const andere = alleNamen.map(x => String(x || '').trim()).filter(x => x.toUpperCase() !== n.toUpperCase());
+  for (let len = 1; len <= Math.min(3, n.length); len++) {
+    const k = n.slice(0, len).toUpperCase();
+    if (!andere.some(x => x.slice(0, len).toUpperCase() === k)) return k.replace(/\s+/g, '');
+  }
+  const initialen = n.split(/\s+/).map(w => w[0] || '').join('').toUpperCase();
+  const andereInitialen = andere.map(x => x.split(/\s+/).map(w => w[0] || '').join('').toUpperCase());
+  if (initialen.length > 1 && !andereInitialen.includes(initialen)) return initialen.slice(0, 6);
+  return n.replace(/\s+/g, '').slice(0, 6).toUpperCase();
+}
+
+/* ===== ENDE FF-CORE ===== */
+  </script>
+  <script>
+/* ===== SEKTION: Grundlagen (Posteingang) ===== */
+ffApp.name = 'Posteingang';
+ffApp.version = '1.5.0';
+
+const PE_SPALTEN = ['ID', 'EingangAm', 'ErfasstVon', 'Quelle', 'Typ', 'Titel', 'PersonID', 'PartnerID', 'Datum', 'Uhrzeit',
+  'Frist', 'Betrag', 'Verwendungszweck', 'Status', 'AktionTyp', 'AktionRef', 'AktionRef2', 'BelegLink', 'Rohtext', 'Notiz',
+  'ErledigtAm', 'ZuletztGeändert'];
+const PE_SHEET_TITEL = 'Posteingang';
+const PE_TAB = 'Eingang';
+// Nur Rückfallwerte, falls die Auswahlliste "EingangTyp" in den Stammdaten leer ist
+const PE_TYPEN_STANDARD = ['Termin', 'Zahlung', 'Besorgung', 'Geburtstag', 'Info'];
+const PE_TYP_SYMBOL = { Termin: '📅', Zahlung: '💶', Besorgung: '🛒', Geburtstag: '🎂', Info: 'ℹ️' };
+const PE_STATUS_ARCHIV = ['Abgelegt', 'Verworfen'];
+const PE_ROHTEXT_MAX = 2000;
+
+function showToast(msg, dauer = 2800) {
+  let el = document.getElementById('ffToast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'ffToast';
+    el.className = 'ff-toast';
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.classList.remove('show'), dauer);
+}
+
+// ── Daten-Helfer ──────────────────────────────────────────────
+function peSheetId() { return sdSheetId() ? sdKonfig('PosteingangSheetID') : null; }
+function peListe() { return LS.get('pe_eingang', []); }
+function peSpeichereListe(liste) { LS.set('pe_eingang', liste); }
+function peHeute() { return toLocalDateStr(new Date()); }
+
+// Datum aus dem Sheet: ISO bleibt ISO, "11.11.2026" wird umgewandelt
+function peDatum(v) {
+  const t = normZelle(v);
+  if (!t) return '';
+  const iso = t.match(/^(\d{4}-\d{2}-\d{2})/);
+  return iso ? iso[1] : (datumVonSheet(t) || t);
+}
+// Uhrzeit "17:00" (auch "17:00:00" oder "9:5") → "HH:MM"
+function peZeit(v) {
+  const t = normZelle(v);
+  const m = t.match(/^(\d{1,2}):(\d{1,2})/);
+  return m ? `${m[1].padStart(2, '0')}:${m[2].padStart(2, '0')}` : t;
+}
+// Betrag als Zahl ("84,20" → 84.2); leer bleibt leer
+function peBetrag(v) {
+  if (v === '' || v == null) return '';
+  if (typeof v === 'number') return v;
+  const t = String(v).replace(/[€\s]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
+  const n = Number(t);
+  return t && isFinite(n) ? Math.round(n * 100) / 100 : '';
+}
+function peBetragText(v) {
+  return v === '' || v == null ? '' : Number(v).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+}
+
+/* ===== SEKTION: Sync-Bereich Posteingang ===== */
+const PE_TS_IDX = PE_SPALTEN.indexOf('ZuletztGeändert');
+registriereSyncBereich('pe_eingang', {
+  label: 'Posteingang',
+  sheetId: peSheetId,
+  tab: PE_TAB,
+  tabExakt: true,
+  spalten: PE_SPALTEN,
+  idPraefix: 'pe_',
+  lesen: peListe,
+  schreiben: peSpeichereListe,
+  zuZeile: (o) => PE_SPALTEN.map((sp, i) => (i === PE_TS_IDX ? '' : sp === 'Betrag' ? peBetrag(o.Betrag) : (o[sp] ?? ''))),
+  vonZeile: (z) => {
+    const o = {};
+    PE_SPALTEN.forEach((sp, i) => { o[sp] = z[i] ?? ''; });
+    if (!normZelle(o.ID)) return null;
+    ['EingangAm', 'Datum', 'Frist', 'ErledigtAm'].forEach(sp => { o[sp] = peDatum(o[sp]); });
+    o.Uhrzeit = peZeit(o.Uhrzeit);
+    o.Betrag = peBetrag(o.Betrag);
+    return o;
+  },
+  titel: (o) => normZelle(o.Titel) || '(ohne Titel)',
+  nachAbgleich: () => peRenderAlles(),
+});
+
+/* ===== SEKTION: Stammdaten-Auswahl ===== */
+function peTypen() {
+  const liste = sdAktive('auswahllisten')
+    .filter(e => normZelle(e.Liste) === 'EingangTyp')
+    .sort((a, b) => (Number(a.Sortierung) || 0) - (Number(b.Sortierung) || 0))
+    .map(e => normZelle(e.Wert)).filter(Boolean);
+  return liste.length ? liste : PE_TYPEN_STANDARD;
+}
+const PE_FARBEN = ['#4A7C59', '#C87D2A', '#5B6FA8', '#A8505B', '#7A5BA8', '#3D8B8B'];
+function pePersonen({ alle = false } = {}) {
+  return sdListe('personen').map((p, i) => ({
+    id: normZelle(p.ID), name: normZelle(p.Name), farbe: normZelle(p.Farbe) || PE_FARBEN[i % PE_FARBEN.length], aktiv: sdIstAktiv(p),
+  })).filter(p => p.id && (alle || p.aktiv));
+}
+function pePartner({ alle = false } = {}) {
+  return sdListe('partner').map(p => ({
+    id: normZelle(p.ID), name: normZelle(p.Name), aktiv: sdIstAktiv(p),
+    standardTyp: normZelle(p.StandardTyp), standardPerson: normZelle(p.StandardPersonID),
+  })).filter(p => p.id && (alle || p.aktiv))
+    .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+}
+function pePersonInfo(id) { return pePersonen({ alle: true }).find(p => p.id === id) || null; }
+function pePartnerInfo(id) { return pePartner({ alle: true }).find(p => p.id === id) || null; }
+
+// Optionen für ein <select>; ein gerade gewählter, inzwischen inaktiver
+// Eintrag bleibt sichtbar, damit nichts still verloren geht.
+function peOptionen(eintraege, gewaehlt, leerText) {
+  const liste = [...eintraege];
+  return `<option value="">${escHtml(leerText)}</option>` + liste.map(e =>
+    `<option value="${escHtml(e.id)}"${e.id === gewaehlt ? ' selected' : ''}>${escHtml(e.name)}${e.aktiv === false ? ' (inaktiv)' : ''}</option>`).join('');
+}
+function peAuswahlMitAktuell(aktiveListe, alleListe, aktuell) {
+  if (aktuell && !aktiveListe.some(e => e.id === aktuell)) {
+    const e = alleListe.find(x => x.id === aktuell);
+    return e ? [...aktiveListe, e] : [...aktiveListe, { id: aktuell, name: `Unbekannt (${aktuell})`, aktiv: false }];
+  }
+  return aktiveListe;
+}
+
+function peIch() {
+  const ich = LS.get('pe_ich', null) || LS.get('ff_hauptnutzer', null);
+  return pePersonen().some(p => p.id === ich) ? ich : '';
+}
+
+/* ===== SEKTION: Ansichten & Reiter ===== */
+let peAktiveAnsicht = 'eingang';
+const peFilter = { eingang: { typ: '', person: '' }, archiv: { typ: '', person: '' } };
+
+function peZeigeAnsicht(name) {
+  peAktiveAnsicht = name;
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
+  document.querySelectorAll('.pe-tab').forEach(t => t.classList.toggle('aktiv', t.dataset.view === name));
+  document.getElementById('peFab').hidden = name !== 'eingang';
+  if (name === 'einstellungen') { peRenderEinstellungen(); renderSyncPanel(); }
+  if (name === 'neu') setTimeout(() => document.getElementById('peNeuText').focus(), 50);
+  window.scrollTo(0, 0);
+}
+
+// Stichtag für Sortierung/Fälligkeit: Frist, sonst Datum
+function peStichtag(e) { return e.Frist || e.Datum || ''; }
+// Ende der ISO-Woche (Sonntag) als "YYYY-MM-DD"
+function peWochenende() {
+  const d = new Date();
+  const isoTag = (d.getDay() + 6) % 7; // Mo = 0 … So = 6
+  d.setDate(d.getDate() + (6 - isoTag));
+  return toLocalDateStr(d);
+}
+function peSortiere(liste, absteigend = false) {
+  return [...liste].sort((a, b) => {
+    const sa = peStichtag(a), sb = peStichtag(b);
+    if (sa !== sb) {
+      if (!sa) return 1;
+      if (!sb) return -1;
+      return absteigend ? sb.localeCompare(sa) : sa.localeCompare(sb);
+    }
+    return String(b.EingangAm || '').localeCompare(String(a.EingangAm || ''));
+  });
+}
+function peDatumKurz(iso) {
+  if (!iso) return '';
+  const [j, m, t] = iso.split('-');
+  const heute = peHeute();
+  if (iso === heute) return 'heute';
+  const morgen = new Date(); morgen.setDate(morgen.getDate() + 1);
+  if (iso === toLocalDateStr(morgen)) return 'morgen';
+  if (iso > heute && iso <= peWochenende()) {
+    return new Date(Number(j), Number(m) - 1, Number(t)).toLocaleDateString('de-DE', { weekday: 'short' });
+  }
+  return `${t}.${m}.${String(j) !== String(new Date().getFullYear()) ? j.slice(2) : ''}`;
+}
+
+function peEintragHtml(e) {
+  const person = e.PersonID ? pePersonInfo(e.PersonID) : null;
+  const partner = e.PartnerID ? pePartnerInfo(e.PartnerID) : null;
+  const tag = peStichtag(e);
+  const offen = !PE_STATUS_ARCHIV.includes(e.Status) && !['Erledigt', 'Bezahlt'].includes(e.Status);
+  const ueberfaellig = offen && tag && tag < peHeute();
+  const unter = [
+    person ? `<span class="pe-person-punkt" style="background:${escHtml(person.farbe)}"></span>${escHtml(person.name)}` : '',
+    partner ? escHtml(partner.name) : '',
+    e.Frist && e.Datum ? `Termin ${escHtml(peDatumKurz(e.Datum))}` : '',
+    !['Neu', 'Zugeordnet'].includes(e.Status) ? escHtml(e.Status) : '',
+  ].filter(Boolean).join(' · ');
+  return `<button type="button" class="pe-eintrag" data-id="${escHtml(e.ID)}">
+    <span class="pe-symbol">${PE_TYP_SYMBOL[e.Typ] || '•'}</span>
+    <span class="pe-mitte">
+      <span class="pe-titel">${escHtml(e.Titel || '(ohne Titel)')}</span>
+      ${unter ? `<span class="pe-unter" style="display:block">${unter}</span>` : ''}
+    </span>
+    <span class="pe-rechts">
+      ${tag ? `<span class="pe-datum${ueberfaellig ? ' ueberfaellig' : ''}" style="display:block">${e.Uhrzeit && !e.Frist ? escHtml(peDatumKurz(tag)) + ' ' + escHtml(e.Uhrzeit) : escHtml(peDatumKurz(tag))}</span>` : ''}
+      ${e.Betrag !== '' && e.Betrag != null ? `<span class="pe-betrag" style="display:block">${escHtml(peBetragText(e.Betrag))}</span>` : ''}
+    </span>
+  </button>`;
+}
+
+function peGruppenHtml(gruppen) {
+  const html = gruppen.filter(g => g.eintraege.length).map(g =>
+    `<div class="pe-gruppe-titel${g.rot ? ' rot' : ''}">${escHtml(g.titel)} (${g.eintraege.length})</div>
+     <div class="pe-liste">${g.eintraege.map(peEintragHtml).join('')}</div>`).join('');
+  return html;
+}
+
+function peGefiltert(liste, f) {
+  return liste.filter(e => (!f.typ || e.Typ === f.typ) && (!f.person || e.PersonID === f.person));
+}
+
+function peRenderFilter(ansicht) {
+  const f = peFilter[ansicht];
+  const suffix = ansicht === 'eingang' ? 'Eingang' : 'Archiv';
+  const typen = peTypen();
+  document.getElementById('peFilterTyp' + suffix).innerHTML =
+    [['', 'Alle'], ...typen.map(t => [t, `${PE_TYP_SYMBOL[t] || ''} ${t}`.trim()])].map(([wert, text]) =>
+      `<button type="button" class="filter-chip${f.typ === wert ? ' aktiv' : ''}" data-typ="${escHtml(wert)}">${escHtml(text)}</button>`).join('');
+  document.querySelectorAll(`#peFilterTyp${suffix} .filter-chip`).forEach(b => b.onclick = () => {
+    f.typ = b.dataset.typ;
+    peRenderListen();
+  });
+  const sel = document.getElementById('peFilterPerson' + suffix);
+  sel.innerHTML = `<option value="">Alle Personen</option>` +
+    pePersonen().map(p => `<option value="${escHtml(p.id)}"${p.id === f.person ? ' selected' : ''}>${escHtml(p.name)}</option>`).join('');
+  sel.value = f.person;
+  sel.onchange = () => { f.person = sel.value; peRenderListen(); };
+}
+
+function peRenderListen() {
+  const alle = peListe();
+  // ── Eingang ──
+  peRenderFilter('eingang');
+  const aktiv = peGefiltert(alle.filter(e => !PE_STATUS_ARCHIV.includes(e.Status)), peFilter.eingang);
+  const wochenende = peWochenende();
+  const zugeordnet = aktiv.filter(e => e.Status === 'Zugeordnet' || !e.Status);
+  const faellig = zugeordnet.filter(e => peStichtag(e) && peStichtag(e) <= wochenende);
+  const gruppenEingang = [
+    { titel: 'Unbearbeitet', eintraege: peSortiere(aktiv.filter(e => e.Status === 'Neu')) },
+    { titel: 'Fällig diese Woche', eintraege: peSortiere(faellig), rot: faellig.some(e => peStichtag(e) < peHeute()) },
+    { titel: 'Offen', eintraege: peSortiere(zugeordnet.filter(e => !faellig.includes(e))) },
+    { titel: 'Erledigt / Bezahlt', eintraege: peSortiere(aktiv.filter(e => ['Erledigt', 'Bezahlt'].includes(e.Status)), true) },
+  ];
+  document.getElementById('peListeEingang').innerHTML = peGruppenHtml(gruppenEingang)
+    || `<div class="pe-leer">${alle.length ? 'Nichts gefunden.' : 'Noch nichts im Posteingang.<br>Tippe auf <b>+</b>, um etwas zu erfassen.'}</div>`;
+
+  // ── Archiv ──
+  peRenderFilter('archiv');
+  const archiv = peGefiltert(alle.filter(e => PE_STATUS_ARCHIV.includes(e.Status)), peFilter.archiv);
+  document.getElementById('peListeArchiv').innerHTML = peGruppenHtml([
+    { titel: 'Abgelegt', eintraege: peSortiere(archiv.filter(e => e.Status === 'Abgelegt'), true) },
+    { titel: 'Verworfen', eintraege: peSortiere(archiv.filter(e => e.Status === 'Verworfen'), true) },
+  ]) || '<div class="pe-leer">Das Archiv ist leer.</div>';
+
+  document.querySelectorAll('.pe-eintrag').forEach(b => b.onclick = () => peOeffneMaske(b.dataset.id));
+
+  const neu = alle.filter(e => e.Status === 'Neu').length;
+  const zahl = document.getElementById('peZahlNeu');
+  zahl.hidden = !neu;
+  zahl.textContent = neu;
+}
+
+function peRenderEinrichtHinweis() {
+  const el = document.getElementById('peEinrichtHinweis');
+  if (peSheetId()) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="card card-hinweis">
+    <div class="card-label">Noch nicht eingerichtet</div>
+    <p class="pe-text">${sdSheetId()
+      ? 'Das Posteingang-Sheet fehlt noch. Einträge werden so lange nur auf diesem Gerät gespeichert.'
+      : 'Die Stammdaten sind auf diesem Gerät noch nicht eingerichtet. Bitte zuerst im FamilyManager unter Familie → Stammdaten einrichten.'}</p>
+    <button type="button" class="connect-btn" id="peZurEinrichtung">Einrichten ›</button>
+  </div>`;
+  document.getElementById('peZurEinrichtung').onclick = () => peZeigeAnsicht('einstellungen');
+}
+
+function peRenderSyncPunkt() {
+  const el = document.getElementById('peSyncPunkt');
+  if (!el) return;
+  // localStorage ist mit FamilyFlow geteilt → nur eigene Bereiche zählen
+  const eigene = (o) => Object.keys(o).filter(k => o[k] && _syncBereiche[k]);
+  let klasse = '';
+  if (eigene(LS.get('ff_sheets_fehler', {})).length) klasse = 'fehler';
+  else if (eigene(getSyncOffen()).length || !isGoogleConnected()) klasse = 'offen';
+  else if (peSheetId()) klasse = 'ok';
+  el.className = 'pe-sync-punkt ' + klasse;
+}
+
+function peRenderAlles() {
+  peRenderListen();
+  peRenderEinrichtHinweis();
+  peRenderSyncPunkt();
+  if (peAktiveAnsicht === 'einstellungen') peRenderEinstellungen();
+}
+
+/* ===== SEKTION: Erfassen & Bestätigungsmaske ===== */
+let peMaskeId = null;     // null = neue Erfassung
+let peMaskeEntwurf = null; // Felder einer neuen Erfassung
+
+function peNeuAusText() {
+  const text = document.getElementById('peNeuText').value.trim();
+  if (!text) { showToast('Bitte zuerst Text eingeben.'); return; }
+  const ersteZeile = text.split(/\n/).map(z => z.trim()).find(Boolean) || '';
+  peMaskeEntwurf = {
+    Quelle: 'Text',
+    Titel: ersteZeile.slice(0, 120),
+    Rohtext: text.slice(0, PE_ROHTEXT_MAX),
+  };
+  peOeffneMaske(null);
+}
+
+function peFuelleMaske(e) {
+  const typen = peTypen();
+  const typListe = e.Typ && !typen.includes(e.Typ) ? [...typen, e.Typ] : typen;
+  document.getElementById('peTyp').innerHTML = `<option value="">– bitte wählen –</option>` +
+    typListe.map(t => `<option value="${escHtml(t)}"${t === e.Typ ? ' selected' : ''}>${escHtml(`${PE_TYP_SYMBOL[t] || ''} ${t}`.trim())}</option>`).join('');
+  document.getElementById('pePerson').innerHTML = peOptionen(
+    peAuswahlMitAktuell(pePersonen(), pePersonen({ alle: true }), e.PersonID), e.PersonID, '– niemand –');
+  document.getElementById('pePartner').innerHTML = peOptionen(
+    peAuswahlMitAktuell(pePartner(), pePartner({ alle: true }), e.PartnerID), e.PartnerID, '– kein Partner –');
+  document.getElementById('peTitel').value = e.Titel || '';
+  document.getElementById('peDatum').value = e.Datum || '';
+  document.getElementById('peUhrzeit').value = e.Uhrzeit || '';
+  document.getElementById('peFrist').value = e.Frist || '';
+  document.getElementById('peBetrag').value = e.Betrag === '' || e.Betrag == null ? '' : Number(e.Betrag).toFixed(2).replace('.', ',');
+  document.getElementById('peVerwendung').value = e.Verwendungszweck || '';
+  document.getElementById('peNotiz').value = e.Notiz || '';
+  document.getElementById('peRohtext').value = e.Rohtext || '';
+  document.getElementById('peRohDetails').open = false;
+}
+
+function peLeseMaske() {
+  return {
+    Typ: document.getElementById('peTyp').value,
+    PersonID: document.getElementById('pePerson').value,
+    PartnerID: document.getElementById('pePartner').value,
+    Titel: document.getElementById('peTitel').value.trim(),
+    Datum: document.getElementById('peDatum').value,
+    Uhrzeit: document.getElementById('peUhrzeit').value,
+    Frist: document.getElementById('peFrist').value,
+    Betrag: peBetrag(document.getElementById('peBetrag').value),
+    Verwendungszweck: document.getElementById('peVerwendung').value.trim(),
+    Notiz: document.getElementById('peNotiz').value.trim(),
+    Rohtext: document.getElementById('peRohtext').value.slice(0, PE_ROHTEXT_MAX),
+  };
+}
+
+function peOeffneMaske(id) {
+  peMaskeId = id;
+  const e = id ? peListe().find(x => x.ID === id) : peMaskeEntwurf;
+  if (!e) return;
+  peFuelleMaske(e);
+  const neu = !id;
+  document.getElementById('peMaskeTitel').textContent = neu ? 'Bestätigen' : (e.Titel || 'Eintrag');
+  document.getElementById('peMaskeHinweis').textContent = neu
+    ? 'Felder prüfen und ergänzen. „Später“ legt den Eintrag als unbearbeitet ab.'
+    : `Eingang ${e.EingangAm ? datumZuSheet(e.EingangAm) : '–'}${e.ErfasstVon && pePersonInfo(e.ErfasstVon) ? ' · erfasst von ' + pePersonInfo(e.ErfasstVon).name : ''} · Status: ${e.Status || '–'}${e.ErledigtAm ? ' am ' + datumZuSheet(e.ErledigtAm) : ''}`;
+
+  // Statuswechsel (nur bei vorhandenen Einträgen)
+  const sk = document.getElementById('peStatusKnoepfe');
+  if (neu) {
+    sk.innerHTML = '';
+  } else {
+    const istZahlung = e.Typ === 'Zahlung';
+    const knoepfe = [
+      istZahlung ? ['Bezahlt', '✓ Bezahlt'] : ['Erledigt', '✓ Erledigt'],
+      ['Abgelegt', '🗄 Ablegen'],
+      ['Verworfen', '✕ Verwerfen', 'rot'],
+    ];
+    if (['Erledigt', 'Bezahlt', 'Abgelegt', 'Verworfen'].includes(e.Status)) knoepfe.unshift(['Zugeordnet', '↺ Wieder öffnen']);
+    sk.innerHTML = knoepfe.map(([st, text, k]) =>
+      `<button type="button" data-status="${st}" class="${st === e.Status ? 'aktuell' : ''} ${k || ''}">${text}</button>`).join('');
+    sk.querySelectorAll('button').forEach(b => b.onclick = () => peSetzeStatus(id, b.dataset.status));
+  }
+
+  const ak = document.getElementById('peMaskeAktionen');
+  if (neu) {
+    ak.innerHTML = `<button type="button" class="modal-btn danger" id="peMVerwerfen">Verwerfen</button>
+      <button type="button" class="modal-btn secondary" id="peMSpaeter">Später</button>
+      <button type="button" class="modal-btn primary" id="peMUebernehmen">Übernehmen</button>`;
+    document.getElementById('peMVerwerfen').onclick = () => {
+      if (!confirm('Erfassung verwerfen? Der Text wird nicht gespeichert.')) return;
+      peSchliesseMaske();
+      document.getElementById('peNeuText').value = '';
+    };
+    document.getElementById('peMSpaeter').onclick = () => peSpeichereNeu('Neu');
+    document.getElementById('peMUebernehmen').onclick = () => peSpeichereNeu(null);
+  } else {
+    ak.innerHTML = `<button type="button" class="modal-btn secondary" id="peMAbbrechen">Abbrechen</button>
+      <button type="button" class="modal-btn primary" id="peMSpeichern">${e.Status === 'Neu' ? 'Übernehmen' : 'Speichern'}</button>`;
+    document.getElementById('peMAbbrechen').onclick = peSchliesseMaske;
+    document.getElementById('peMSpeichern').onclick = () => peSpeichereVorhanden(id);
+  }
+  document.getElementById('peMaske').classList.add('open');
+}
+function peSchliesseMaske() {
+  document.getElementById('peMaske').classList.remove('open');
+  peMaskeId = null;
+}
+
+// Status nach dem Bestätigen: Info wird direkt abgelegt, alles andere ist zugeordnet
+function peStatusNachBestaetigung(typ) { return typ === 'Info' ? 'Abgelegt' : 'Zugeordnet'; }
+
+function pePruefeMaske(felder, streng) {
+  if (!felder.Titel) { showToast('Bitte einen Titel eingeben.'); return false; }
+  if (streng && !felder.Typ) { showToast('Bitte einen Typ wählen.'); return false; }
+  if (document.getElementById('peBetrag').value.trim() && felder.Betrag === '') { showToast('Betrag nicht lesbar – bitte z. B. 84,20 eingeben.'); return false; }
+  return true;
+}
+
+function peSpeichereNeu(status) {
+  const felder = peLeseMaske();
+  if (!pePruefeMaske(felder, !status)) return;
+  const eintrag = {
+    ID: sdNeueId('pe_'),
+    EingangAm: peHeute(),
+    ErfasstVon: peIch(),
+    Quelle: peMaskeEntwurf?.Quelle || 'Text',
+    ...felder,
+    Status: status || peStatusNachBestaetigung(felder.Typ),
+    AktionTyp: '', AktionRef: '', AktionRef2: '', BelegLink: '', ErledigtAm: '',
+  };
+  peSpeichereListe([...peListe(), eintrag]);
+  meldeAenderung('pe_eingang');
+  peSchliesseMaske();
+  peMaskeEntwurf = null;
+  document.getElementById('peNeuText').value = '';
+  showToast(eintrag.Status === 'Neu' ? 'Als unbearbeitet gespeichert.' : `Gespeichert: ${eintrag.Status} ✓`);
+  peRenderAlles();
+  peZeigeAnsicht(PE_STATUS_ARCHIV.includes(eintrag.Status) ? 'archiv' : 'eingang');
+}
+
+function peAendere(id, aenderung) {
+  peSpeichereListe(peListe().map(e => (e.ID === id ? { ...e, ...aenderung } : e)));
+  meldeAenderung('pe_eingang');
+  peRenderAlles();
+}
+
+function peSpeichereVorhanden(id) {
+  const alt = peListe().find(e => e.ID === id);
+  if (!alt) return;
+  const felder = peLeseMaske();
+  const bestaetigen = alt.Status === 'Neu';
+  if (!pePruefeMaske(felder, bestaetigen)) return;
+  peAendere(id, { ...felder, ...(bestaetigen ? { Status: peStatusNachBestaetigung(felder.Typ) } : {}) });
+  peSchliesseMaske();
+  showToast('Gespeichert ✓');
+}
+
+function peSetzeStatus(id, status) {
+  const alt = peListe().find(e => e.ID === id);
+  if (!alt || alt.Status === status) { peSchliesseMaske(); return; }
+  if (status === 'Verworfen' && !confirm('Eintrag verwerfen? Er bleibt im Archiv sichtbar.')) return;
+  // Offene Änderungen in der Maske mitspeichern
+  const felder = peLeseMaske();
+  if (!felder.Titel) felder.Titel = alt.Titel;
+  const aenderung = { ...felder, Status: status };
+  if (['Erledigt', 'Bezahlt'].includes(status)) aenderung.ErledigtAm = peHeute();
+  else if (status === 'Abgelegt') aenderung.ErledigtAm = alt.ErledigtAm || '';
+  else aenderung.ErledigtAm = '';
+  peAendere(id, aenderung);
+  peSchliesseMaske();
+  showToast(`Status: ${status} ✓`);
+}
+
+// Partner schnell anlegen (landet in den Stammdaten)
+function peNeuerPartner() {
+  if (!sdSheetId()) { showToast('Erst die Stammdaten einrichten (FamilyManager → Familie).', 5000); return; }
+  const name = (prompt('Name des neuen Partners (Absender, Institution, Kontakt):') || '').trim();
+  if (!name) return;
+  const liste = sdListe('partner');
+  const vorhanden = liste.find(p => normZelle(p.Name).toLowerCase() === name.toLowerCase());
+  let id;
+  if (vorhanden) {
+    id = normZelle(vorhanden.ID);
+    if (!sdIstAktiv(vorhanden)) { vorhanden.Aktiv = 'TRUE'; LS.set(sdKey('partner'), liste); meldeAenderung('sd_partner'); }
+  } else {
+    id = sdNeueId('pa_');
+    const typ = document.getElementById('peTyp').value;
+    liste.push({ ID: id, Name: name, Typ: 'Sonstiges', Suchbegriffe: '', StandardTyp: typ, StandardPersonID: document.getElementById('pePerson').value,
+      StandardKalenderID: '', Aktiv: 'TRUE' });
+    LS.set(sdKey('partner'), liste);
+    meldeAenderung('sd_partner');
+    showToast(`Partner „${name}“ angelegt ✓`);
+  }
+  document.getElementById('pePartner').innerHTML = peOptionen(pePartner(), id, '– kein Partner –');
+}
+
+// Partner gewählt → Standardwerte übernehmen, wenn die Felder noch leer sind
+function peBeiPartnerWahl() {
+  const p = pePartnerInfo(document.getElementById('pePartner').value);
+  if (!p) return;
+  const typSel = document.getElementById('peTyp');
+  if (!typSel.value && p.standardTyp && [...typSel.options].some(o => o.value === p.standardTyp)) typSel.value = p.standardTyp;
+  const personSel = document.getElementById('pePerson');
+  if (!personSel.value && p.standardPerson && [...personSel.options].some(o => o.value === p.standardPerson)) personSel.value = p.standardPerson;
+}
+
+/* ===== SEKTION: Einstellungen & Einrichtung ===== */
+function peRenderEinstellungen() {
+  const verbunden = isGoogleConnected();
+  document.getElementById('peGoogleStatus').innerHTML = verbunden
+    ? '<span class="ok-text">✓ Verbunden</span>' : '<span class="warn-text">Nicht verbunden</span>';
+  document.getElementById('peGoogleBtn').textContent = verbunden ? 'Erneut verbinden' : 'Verbinden';
+
+  const el = document.getElementById('peSheetInhalt');
+  const id = peSheetId();
+  if (!sdSheetId()) {
+    el.innerHTML = `<p class="pe-text">Die Stammdaten sind auf diesem Gerät noch nicht eingerichtet. Der Posteingang liest Personen, Partner und die Sheet-Verknüpfung aus den Stammdaten.</p>
+      <a class="connect-btn" href="./index.html">Zum FamilyManager ›</a>
+      <p class="pe-text muted" style="margin-top:10px">Dort unter Familie → Stammdaten einrichten oder den Einrichtungslink öffnen.</p>`;
+  } else if (!id) {
+    el.innerHTML = `<p class="pe-text">Noch kein Posteingang-Sheet verbunden. Die App kann es in deinem Google Drive anlegen.</p>
+      <div class="pe-knopfzeile"><button type="button" class="connect-btn" id="peSheetAnlegen">Sheet anlegen</button></div>
+      <p class="pe-text muted" style="margin-top:12px">Oder ein vorhandenes Sheet verbinden (Link oder ID):</p>
+      <div class="pe-mit-knopf"><input class="modal-input" id="peSheetLink" type="text" placeholder="https://docs.google.com/spreadsheets/d/…" />
+        <button type="button" class="pe-plus" id="peSheetVerbinden" title="Verbinden">✓</button></div>`;
+    document.getElementById('peSheetAnlegen').onclick = peLegeSheetAn;
+    document.getElementById('peSheetVerbinden').onclick = () => peVerbindeSheet(document.getElementById('peSheetLink').value);
+  } else {
+    const st = getSyncStatus().pe_eingang || {};
+    el.innerHTML = `<div class="pe-status-zeile"><span><b>Verbunden</b> · ${peListe().length} Einträge</span>
+        <span class="${st.ok ? 'ok-text' : 'warn-text'}">${st.ok ? '✓ ' + escHtml(formatZeitKurz(st.ok)) : 'noch nicht abgeglichen'}</span></div>
+      <div class="pe-knopfzeile"><a class="connect-btn secondary" href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(id)}/edit" target="_blank" rel="noopener">Sheet öffnen ↗</a></div>
+      <p class="pe-text muted" style="margin-top:12px">Das Sheet einmal in Google mit allen teilen, die den Posteingang nutzen. Die Verknüpfung steht in den Stammdaten (Konfiguration → PosteingangSheetID) und gilt damit auf allen Geräten.</p>`;
+  }
+
+  const sel = document.getElementById('peIchWahl');
+  const ich = peIch();
+  sel.innerHTML = `<option value="">– nicht festgelegt –</option>` +
+    pePersonen().map(p => `<option value="${escHtml(p.id)}"${p.id === ich ? ' selected' : ''}>${escHtml(p.name)}</option>`).join('');
+  sel.onchange = () => { LS.set('pe_ich', sel.value || null); showToast('Gespeichert ✓'); };
+}
+
+let _peAnlegenLaeuft = false;
+async function peLegeSheetAn() {
+  if (_peAnlegenLaeuft) return;
+  if (!(await stelleGoogleTokenSicher())) { showToast('Bitte zuerst bei Google auf "Verbinden" tippen.'); return; }
+  _peAnlegenLaeuft = true;
+  try {
+    // Erst nachsehen, ob ein anderes Gerät inzwischen ein Sheet angelegt hat
+    await synchronisiereBereich('sd_konfiguration');
+    if (peSheetId()) {
+      showToast('Ein Posteingang-Sheet ist bereits verbunden ✓');
+      await synchronisiereBereich('pe_eingang');
+      peRenderAlles();
+      return;
+    }
+    showToast('Lege Posteingang-Sheet an…');
+    const res = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        properties: { title: PE_SHEET_TITEL, locale: 'de_DE' },
+        sheets: [{ properties: { title: PE_TAB, gridProperties: { frozenRowCount: 1 } } }],
+      }),
+    });
+    await pruefeSheetsAntwort(res);
+    const neu = await res.json();
+    sdSetzeKonfig({ PosteingangSheetID: neu.spreadsheetId });
+    ffLog('info', 'pe_eingang', 'Neues Posteingang-Sheet angelegt.');
+    await synchronisiereBereich('pe_eingang');
+    peRenderAlles();
+    showToast(LS.get('ff_sheets_fehler', {}).pe_eingang ? 'Angelegt, aber nicht alles übertragen – siehe Fehlerlog.' : 'Posteingang-Sheet angelegt ✓', 5000);
+  } catch (err) {
+    ffLog('fehler', 'pe_eingang', `Posteingang-Sheet anlegen: ${err.message}`);
+    showToast(`Anlegen fehlgeschlagen: ${err.message}`, 8000);
+  } finally {
+    _peAnlegenLaeuft = false;
+  }
+}
+
+async function peVerbindeSheet(roh) {
+  const id = extrahiereSheetId(roh);
+  if (!id) { showToast('Bitte Link oder ID einfügen.'); return; }
+  if (!(await stelleGoogleTokenSicher())) { showToast('Bitte zuerst bei Google auf "Verbinden" tippen.'); return; }
+  sdSetzeKonfig({ PosteingangSheetID: id });
+  ffLog('info', 'pe_eingang', 'Vorhandenes Posteingang-Sheet verbunden.');
+  await synchronisiereBereich('pe_eingang');
+  peRenderAlles();
+  showToast(LS.get('ff_sheets_fehler', {}).pe_eingang ? 'Verbunden, aber Fehler beim Abgleich – siehe Fehlerlog.' : 'Sheet verbunden ✓', 5000);
+}
+
+/* ===== SEKTION: Abgleich & Start ===== */
+let _peAbgleichLaeuft = null;
+function peAbgleich() {
+  if (_peAbgleichLaeuft) return _peAbgleichLaeuft;
+  _peAbgleichLaeuft = (async () => {
+    try {
+      await synchronisiereStammdaten();
+      if (peSheetId()) await synchronisiereBereich('pe_eingang');
+    } finally {
+      _peAbgleichLaeuft = null;
+      peRenderAlles();
+    }
+  })();
+  return _peAbgleichLaeuft;
+}
+
+ffHooks.googleVerbunden = () => { peRenderAlles(); peAbgleich(); };
+ffHooks.statusGeaendert = () => { peRenderSyncPunkt(); if (peAktiveAnsicht === 'einstellungen') peRenderEinstellungen(); };
+ffHooks.allesSynchronisieren = () => peAbgleich();
+ffHooks.nachSyncAnzeigen = () => peRenderAlles();
+ffHooks.nachStammdatenAbgleich = (tab) => {
+  peRenderAlles();
+  // Sheet-Verknüpfung kam gerade erst über die Konfiguration an → gleich abgleichen
+  if (tab === 'konfiguration' && peSheetId() && !getSyncStatus().pe_eingang?.ok) synchronisiereBereich('pe_eingang');
+};
+
+function peSetup() {
+  document.querySelectorAll('.pe-tab').forEach(t => t.onclick = () => peZeigeAnsicht(t.dataset.view));
+  document.getElementById('peEinstellungenBtn').onclick = () => peZeigeAnsicht(peAktiveAnsicht === 'einstellungen' ? 'eingang' : 'einstellungen');
+  document.getElementById('peFab').onclick = () => peZeigeAnsicht('neu');
+  document.getElementById('peNeuWeiter').onclick = peNeuAusText;
+  document.getElementById('peNeuLeer').onclick = () => { document.getElementById('peNeuText').value = ''; };
+  document.getElementById('pePartnerNeu').onclick = peNeuerPartner;
+  document.getElementById('pePartner').onchange = peBeiPartnerWahl;
+  document.getElementById('peGoogleBtn').onclick = () => connectGoogle();
+  document.getElementById('peMaske').addEventListener('click', (ev) => { if (ev.target.id === 'peMaske') peSchliesseMaske(); });
+  setupSyncPanel();
+}
+
+function peRegistriereServiceWorker() {
+  if (!('serviceWorker' in navigator) || window.location.protocol === 'file:') return;
+  navigator.serviceWorker.register('./sw.js').catch(err => console.warn('Service Worker Registrierung fehlgeschlagen:', err));
+}
+
+function peInit() {
+  peSetup();
+  ffPruefeCoreVersion();
+  peRenderAlles();
+  peRegistriereServiceWorker();
+  const warte = setInterval(() => {
+    if (window.google && window.google.accounts) {
+      clearInterval(warte);
+      initGoogleAuth();
+      if (isGoogleConnected()) peAbgleich();
+      else peRenderAlles();
+    }
+  }, 200);
+  // Beim Zurückkehren in die App neu abgleichen (max. alle 2 Minuten)
+  let letzter = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !isGoogleConnected()) return;
+    if (Date.now() - letzter < 2 * 60 * 1000) return;
+    letzter = Date.now();
+    peAbgleich();
+  });
+}
+  </script>
+  <script>
+    peInit();
+  </script>
+</body>
+</html>

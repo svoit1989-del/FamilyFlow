@@ -1,9 +1,10 @@
 /* FamilyFlow Service Worker
-   Diese Datei muss nie wieder geändert werden.
-   Updates: einfach nur index.html auf GitHub ersetzen – die App lädt sie
-   beim nächsten Öffnen automatisch frisch (offline aus dem Speicher). */
-const CACHE_NAME = 'familyflow-v2';
-const PRECACHE = ['./', './index.html', './manifest.webmanifest'];
+   Netz zuerst: index.html und posteingang.html werden bei jedem Öffnen frisch
+   geladen und für offline im Speicher abgelegt.
+   CACHE_NAME bei Änderungen an dieser Datei oder an der PRECACHE-Liste
+   hochzählen – alte Speicher werden dann beim Aktivieren gelöscht. */
+const CACHE_NAME = 'familyflow-v3';
+const PRECACHE = ['./', './index.html', './posteingang.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -21,6 +22,18 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Seitenaufrufe unter ihrer eigenen Adresse (ohne ?…) ablegen.
+// Früher landete jede Seite unter "index.html" – das hätte den Posteingang
+// offline als FamilyFlow ausgeliefert.
+function cacheSchluessel(req) {
+  if (req.mode !== 'navigate') return req;
+  const url = new URL(req.url);
+  url.search = '';
+  url.hash = '';
+  if (url.pathname.endsWith('/')) url.pathname += 'index.html';
+  return url.href;
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -34,14 +47,14 @@ self.addEventListener('fetch', (event) => {
       .then((res) => {
         if (res && res.ok) {
           const kopie = res.clone();
-          const ziel = req.mode === 'navigate' ? './index.html' : req;
-          caches.open(CACHE_NAME).then((c) => c.put(ziel, kopie));
+          caches.open(CACHE_NAME).then((c) => c.put(cacheSchluessel(req), kopie));
         }
         return res;
       })
       .catch(() =>
-        caches.match(req, { ignoreSearch: true })
-          .then((r) => r || caches.match('./index.html'))
+        caches.match(cacheSchluessel(req), { ignoreSearch: true })
+          .then((r) => r || (req.mode === 'navigate' ? caches.match('./index.html') : undefined))
+          .then((r) => r || Response.error())
       )
   );
 });

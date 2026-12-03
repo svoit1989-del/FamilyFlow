@@ -1,5 +1,17 @@
 # Changelog FamilyFlow
 
+## 1.5.0 – 03.12.2026 · Phase P1: Posteingang-Gerüst (FF-CORE 1.3)
+- Neue Seite `posteingang.html` mit Zurück-Link zum FamilyManager, Reitern Eingang · Neu · Archiv und ⚙ für Einstellungen und „Sync & Fehlerlog“.
+- Erfassen per Texteingabe → Bestätigungsmaske (Typ, Titel, Person, Partner, Datum, Uhrzeit, Frist, Betrag, Verwendungszweck, Notiz, erfasster Text) mit Auswahl aus den Stammdaten; neuer Partner direkt aus der Maske anlegbar (landet in den Stammdaten).
+- „Übernehmen“ → Zugeordnet (Info → direkt Abgelegt), „Später“ → Unbearbeitet.
+- Eingang gruppiert nach Unbearbeitet · Fällig diese Woche · Offen · Erledigt/Bezahlt, sortiert nach Frist bzw. Datum; Filter nach Typ und Person. Archiv mit Abgelegt und Verworfen.
+- Statuswechsel per Knopf: Erledigt bzw. Bezahlt (bei Zahlungen), Ablegen, Verwerfen, Wieder öffnen.
+- Sheet „Posteingang“ (Tab „Eingang“, 22 Spalten) wird auf Knopfdruck angelegt oder ein vorhandenes verbunden; die ID steht in den Stammdaten (Konfiguration → `PosteingangSheetID`) und gilt so auf allen Geräten. Abgleich zeilenweise über die FF-CORE-Sync-Schicht.
+- FF-CORE 1.3 als eigenständiger Block, zeichengleich in beiden Dateien (`tools/ffcore_abgleich.py` kopiert ihn). Beim Start wird die Kern-Version beider Apps verglichen, Abweichungen stehen im Fehlerlog.
+- Abgebrochene Anfragen beim Seitenwechsel landen nicht mehr als Fehler im Log.
+- FamilyFlow-Startseite: Verknüpfung „Posteingang“ mit Anzahl unbearbeiteter Einträge.
+- Service Worker v3: `posteingang.html` und Icons im Offline-Speicher; jede Seite wird unter ihrer eigenen Adresse gespeichert.
+
 ## 1.4.0 – 02.12.2026 · Phase S3: Bestehende Module an die Stammdaten anbinden
 - Vorrat: Lagerort-Vorschläge (Anlegen, Umlagern, Nachschub-Paare) und die Reihenfolge der Lagerort-Blöcke kommen aus den Stammdaten. Inaktive Lagerorte werden nicht mehr vorgeschlagen.
 - Einmalige Übernahme der Lagerorte (Standardorte, alle im Vorrat benutzten, Nachschub-Paare) in die Stammdaten; Merker `LagerorteUebernommen` in der Konfiguration verhindert eine zweite Übernahme.

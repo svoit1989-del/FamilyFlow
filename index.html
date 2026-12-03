@@ -1193,6 +1193,13 @@ a.sd-link { display: inline-flex; align-items: center; text-decoration: none; }
 .connect-btn.secondary { background: var(--cream); color: var(--forest); padding: 9px 13px; }
 
 .brotvorrat-status { margin-bottom: 14px; }
+/* Posteingang-Verknüpfung (Start) */
+.pe-link-karte { display: flex; align-items: center; gap: 12px; padding: 14px 18px; text-decoration: none; color: var(--ink); }
+.pe-link-symbol { font-size: 1.4rem; }
+.pe-link-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 0.95rem; color: var(--forest); }
+.pe-link-text span { font-size: 0.76rem; color: var(--muted); margin-top: 2px; }
+.pe-link-text span.offen { color: var(--status-mid); font-weight: 700; }
+.pe-link-pfeil { font-size: 1.4rem; color: var(--muted); }
 .brotvorrat-bestand {
   font-size: 1.1rem;
   font-weight: 800;
@@ -1738,6 +1745,13 @@ select.modal-input { background: #fff; }
       </div>
 
       <!-- Kachel: Puffer morgen -->
+      <!-- Posteingang (eigene Seite posteingang.html) -->
+      <a class="card pe-link-karte" href="./posteingang.html" id="posteingangLink">
+        <span class="pe-link-symbol">📥</span>
+        <span class="pe-link-text"><b>Posteingang</b><span id="posteingangLinkInfo">Rechnungen, Termine, Besorgungen erfassen</span></span>
+        <span class="pe-link-pfeil">›</span>
+      </a>
+
       <div class="card card-puffer-morgen" id="pufferMorgenCard">
         <div class="morgen-kopf">
           <div class="card-label" id="morgenLabel" style="margin-bottom:0;">Morgen</div>
@@ -2565,7 +2579,14 @@ function a1(tab, bereich = '') {
 // ── FEHLERLOG ─────────────────────────────────────────────────
 // art: 'fehler' | 'konflikt' | 'info'
 const FEHLERLOG_MAX = 200;
+// Beim Seitenwechsel (z. B. FamilyFlow → Posteingang) bricht der Browser
+// laufende Anfragen ab. Das ist kein echter Fehler – die Änderungen bleiben
+// in der Warteschlange – und soll den Fehlerlog nicht füllen.
+let _ffSeiteVerlassen = false;
+window.addEventListener('pagehide', () => { _ffSeiteVerlassen = true; });
+window.addEventListener('pageshow', () => { _ffSeiteVerlassen = false; });
 function ffLog(art, bereich, text) {
+  if (art === 'fehler' && _ffSeiteVerlassen) return;
   try {
     const log = LS.get('ff_fehlerlog', []);
     const jetzt = new Date().toISOString();
@@ -2619,7 +2640,8 @@ function registriereSyncBereich(name, cfg) {
   _syncBereiche[name] = cfg;
   SYNC_LABEL[name] = cfg.label;
 }
-const SYNC_LABEL = { gegessen: 'Gegessen', app: 'App', google: 'Google' };
+// Bereiche der jeweils anderen App sind hier nicht registriert → Namen vorbelegen
+const SYNC_LABEL = { gegessen: 'Gegessen', app: 'App', google: 'Google', pe_eingang: 'Posteingang' };
 
 // ── SPEICHER: Basis, Warteschlange, Status ────────────────────
 const syncKey = (art, name) => `ff_sync_${art}_${name}`;
@@ -4630,7 +4652,17 @@ function oeffneVorratMitAblaufFilter(vid) {
   });
 }
 
+// Kurzinfo auf der Posteingang-Verknüpfung (liest den geteilten pe_-Speicher)
+function renderPosteingangLink() {
+  const el = document.getElementById('posteingangLinkInfo');
+  if (!el) return;
+  const neu = LS.get('pe_eingang', []).filter(e => e.Status === 'Neu').length;
+  el.textContent = neu ? `${neu} unbearbeitet` : 'Rechnungen, Termine, Besorgungen erfassen';
+  el.classList.toggle('offen', neu > 0);
+}
+
 function renderHome() {
+  renderPosteingangLink();
   renderPuffer();
   renderTermine();
   renderEssenHeute();
