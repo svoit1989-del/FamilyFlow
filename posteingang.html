@@ -75,6 +75,7 @@ button { cursor: pointer; border: none; background: none; font: inherit; }
   color: var(--cream); font-size: 0.85rem; font-weight: 700; opacity: 0.75;
 }
 .pe-tab.aktiv { background: var(--cream); color: var(--forest); opacity: 1; }
+.pe-tab-zahl[hidden] { display: none; }
 .pe-tab-zahl {
   display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px;
   border-radius: 99px; background: var(--status-mid); color: #fff; font-size: 0.68rem;
@@ -151,6 +152,11 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
 }
 .pe-status-knoepfe button.aktuell { background: var(--forest); color: var(--cream); }
 .pe-status-knoepfe button.rot { color: var(--status-red); }
+.pe-aktion-info { font-size: 0.8rem; line-height: 1.4; background: var(--cream); border-radius: var(--radius-sm); padding: 8px 12px; margin: 0 0 10px; color: var(--forest); }
+.pe-aktion-info:empty { display: none; }
+.pe-aktion-info.fehlt { color: var(--status-mid); font-weight: 700; }
+.pe-aktion-info button { margin-left: 6px; background: var(--forest); color: var(--cream); font-size: 0.75rem; font-weight: 700; padding: 5px 10px; border-radius: 99px; }
+.pe-warn { color: var(--status-mid); font-weight: 700; }
 
 /* ===== SEKTION: Liste ===== */
 .filter-chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; }
@@ -284,6 +290,10 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
         <div id="peSheetInhalt"></div>
       </div>
       <div class="card">
+        <div class="card-label">Termine &amp; Aufgaben</div>
+        <div id="peAktionenInhalt"></div>
+      </div>
+      <div class="card">
         <div class="card-label">Ich bin</div>
         <p class="pe-text muted">Wird als „Erfasst von“ bei neuen Einträgen gespeichert.</p>
         <select class="modal-input" id="peIchWahl"></select>
@@ -311,6 +321,7 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
       <div class="modal-title" id="peMaskeTitel">Bestätigen</div>
       <div class="modal-hint" id="peMaskeHinweis"></div>
       <div class="pe-status-knoepfe" id="peStatusKnoepfe"></div>
+      <div class="pe-aktion-info" id="peAktionInfo"></div>
       <div class="modal-grid2">
         <div><label class="modal-label" for="peTyp">Typ</label><select class="modal-input" id="peTyp"></select></div>
         <div><label class="modal-label" for="pePerson">Person</label><select class="modal-input" id="pePerson"></select></div>
@@ -321,6 +332,10 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
       <div class="pe-mit-knopf">
         <select class="modal-input" id="pePartner"></select>
         <button type="button" class="pe-plus" id="pePartnerNeu" title="Neuen Partner anlegen">+</button>
+      </div>
+      <div id="peKalenderZeile">
+        <label class="modal-label" for="peKalender">Kalender</label>
+        <select class="modal-input" id="peKalender"></select>
       </div>
       <div class="modal-grid2">
         <div><label class="modal-label" for="peDatum">Datum</label><input class="modal-input" id="peDatum" type="date" /></div>
@@ -344,7 +359,7 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
 
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script>
-/* ===== FF-CORE v1.3 · SEKTION: Basis ===== */
+/* ===== FF-CORE v1.4 · SEKTION: Basis ===== */
 // ══════════════════════════════════════════════════════════════
 // FF-CORE: gemeinsamer Kern von FamilyFlow (index.html) und Posteingang
 // (posteingang.html). Dieser <script>-Block ist in BEIDEN Dateien
@@ -364,7 +379,7 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
 //      allesSynchronisieren()            – "Jetzt synchronisieren" (sonst alle Bereiche)
 //      nachSyncAnzeigen()                – Ansichten nach "Jetzt synchronisieren"
 //      nachStammdatenAbgleich(tab, items)– nach Abgleich eines Stammdaten-Tabs
-const FF_CORE_VERSION = '1.3';
+const FF_CORE_VERSION = '1.4';
 const ffApp = { name: 'App', version: '' };
 const ffHooks = {};
 function ffVersionText() {
@@ -411,6 +426,7 @@ function extrahiereSheetId(raw) {
 const GOOGLE_CLIENT_ID = '936464755463-i9a3gjjmn6pdfn1eu85tqhv8nvos2njn.apps.googleusercontent.com';
 const GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/calendar.readonly',
+  'https://www.googleapis.com/auth/calendar.events', // Termine anlegen (Posteingang) – nur Ereignisse, keine Kalender-Einstellungen
   'https://www.googleapis.com/auth/tasks', // Vollzugriff (nicht nur readonly) -- nötig fürs Zurückschreiben beim Abhaken
   'https://www.googleapis.com/auth/spreadsheets', // Vorrat + Wartung werden über Google Sheets synchronisiert
 ].join(' ');
@@ -441,6 +457,7 @@ function initGoogleAuth() {
       googleAccessToken = {
         token: resp.access_token,
         expiresAt: Date.now() + (resp.expires_in * 1000) - 60000,
+        scope: resp.scope || '', // tatsächlich erteilte Rechte (Nutzer kann einzelne abwählen)
       };
       LS.set('ff_google_token', googleAccessToken);
       if (warter) { warter(true); renderConnectionsSicher(); return; }
@@ -483,6 +500,12 @@ function stelleGoogleTokenSicher() {
 function renderConnectionsSicher() {
   ffHooks.statusGeaendert?.();
   renderSyncPanelSicher();
+}
+// Wurde ein bestimmtes Recht erteilt? Ältere gespeicherte Anmeldungen ohne
+// Rechte-Angabe zählen als "nicht erteilt" → einmal neu verbinden.
+const FF_SCOPE_KALENDER_SCHREIBEN = 'https://www.googleapis.com/auth/calendar.events';
+function ffHatScope(scope) {
+  return String(googleAccessToken?.scope || LS.get('ff_google_token', null)?.scope || '').split(/\s+/).includes(scope);
 }
 function connectGoogle() {
   if (!googleTokenClient) { showToast('Google-Login wird noch geladen…'); return; }
@@ -594,7 +617,7 @@ async function legeSheetTabAn(spreadsheetId, titel) {
 function a1(tab, bereich = '') {
   return `'${tab.replace(/'/g, "''")}'${bereich ? '!' + bereich : ''}`;
 }
-/* ===== FF-CORE v1.3 · SEKTION: Sync-Schicht ===== */
+/* ===== FF-CORE v1.4 · SEKTION: Sync-Schicht ===== */
 // ══════════════════════════════════════════════════════════════
 // Tabellen-agnostische Zeilen-Synchronisation zwischen localStorage und
 // Google Sheets. Wird in FamilyFlow UND (später) posteingang.html identisch
@@ -1037,7 +1060,17 @@ async function _synchronisiere(name) {
 
     // Während des Schreibens lokal geändert? Dann nicht überschreiben,
     // sondern neu abgleichen (die Änderung steht bereits in der Warteschlange).
-    if (lokalSignatur() !== signaturVorher) return 'nochmal';
+    // Das gerade Geschriebene als Sheet-Stand merken, damit der nächste Lauf
+    // es als eigenen Stand erkennt und keinen Schein-Konflikt meldet.
+    if (lokalSignatur() !== signaturVorher) {
+      if (mussSchreiben) {
+        const b = { ...(ladeSyncBasis(name) || {}) };
+        ausgabe.forEach(a => { b[a.id] = { l: b[a.id]?.l ?? '', r: zeilenHash(a.zeile, tsIdx) }; });
+        LS.set(syncKey('basis', name), b);
+        LS.set(syncKey('sheet', name), spreadsheetId);
+      }
+      return 'nochmal';
+    }
 
     // ── Lokal übernehmen + neue Basis
     const neueBasis = {};
@@ -1195,7 +1228,7 @@ function setupSyncPanel() {
 }
 /* ===== ENDE FF-CORE · SEKTION: Sync-Schicht ===== */
 
-/* ===== FF-CORE v1.3 · SEKTION: Stammdaten ===== */
+/* ===== FF-CORE v1.4 · SEKTION: Stammdaten ===== */
 // ══════════════════════════════════════════════════════════════
 // Zentrales Sheet "Stammdaten" für FamilyFlow und Posteingang. Jeder Tab ist
 // ein eigener Sync-Bereich (sd_<tab>) und liegt lokal unter localStorage
@@ -1292,7 +1325,7 @@ function sdKuerzel(name, alleNamen) {
   <script>
 /* ===== SEKTION: Grundlagen (Posteingang) ===== */
 ffApp.name = 'Posteingang';
-ffApp.version = '1.5.0';
+ffApp.version = '1.6.0';
 
 const PE_SPALTEN = ['ID', 'EingangAm', 'ErfasstVon', 'Quelle', 'Typ', 'Titel', 'PersonID', 'PartnerID', 'Datum', 'Uhrzeit',
   'Frist', 'Betrag', 'Verwendungszweck', 'Status', 'AktionTyp', 'AktionRef', 'AktionRef2', 'BelegLink', 'Rohtext', 'Notiz',
@@ -1477,6 +1510,7 @@ function peEintragHtml(e) {
     partner ? escHtml(partner.name) : '',
     e.Frist && e.Datum ? `Termin ${escHtml(peDatumKurz(e.Datum))}` : '',
     !['Neu', 'Zugeordnet'].includes(e.Status) ? escHtml(e.Status) : '',
+    peAktionFehlt(e) ? '<span class="pe-warn">⚠ nicht in Google</span>' : '',
   ].filter(Boolean).join(' · ');
   return `<button type="button" class="pe-eintrag" data-id="${escHtml(e.ID)}">
     <span class="pe-symbol">${PE_TYP_SYMBOL[e.Typ] || '•'}</span>
@@ -1619,6 +1653,8 @@ function peFuelleMaske(e) {
   document.getElementById('peNotiz').value = e.Notiz || '';
   document.getElementById('peRohtext').value = e.Rohtext || '';
   document.getElementById('peRohDetails').open = false;
+  document.getElementById('peKalender').innerHTML = ''; // Auswahl der vorigen Maske nicht übernehmen
+  peRenderKalenderWahl(e);
 }
 
 function peLeseMaske() {
@@ -1636,6 +1672,8 @@ function peLeseMaske() {
     Rohtext: document.getElementById('peRohtext').value.slice(0, PE_ROHTEXT_MAX),
   };
 }
+// Gewählter Kalender (nur für das Anlegen, wird nicht gespeichert; leer = automatisch)
+function peGewaehlterKalender() { return document.getElementById('peKalender').value || null; }
 
 function peOeffneMaske(id) {
   peMaskeId = id;
@@ -1647,6 +1685,8 @@ function peOeffneMaske(id) {
   document.getElementById('peMaskeHinweis').textContent = neu
     ? 'Felder prüfen und ergänzen. „Später“ legt den Eintrag als unbearbeitet ab.'
     : `Eingang ${e.EingangAm ? datumZuSheet(e.EingangAm) : '–'}${e.ErfasstVon && pePersonInfo(e.ErfasstVon) ? ' · erfasst von ' + pePersonInfo(e.ErfasstVon).name : ''} · Status: ${e.Status || '–'}${e.ErledigtAm ? ' am ' + datumZuSheet(e.ErledigtAm) : ''}`;
+
+  peRenderAktionInfo(neu ? null : e);
 
   // Statuswechsel (nur bei vorhandenen Einträgen)
   const sk = document.getElementById('peStatusKnoepfe');
@@ -1696,6 +1736,7 @@ function peStatusNachBestaetigung(typ) { return typ === 'Info' ? 'Abgelegt' : 'Z
 function pePruefeMaske(felder, streng) {
   if (!felder.Titel) { showToast('Bitte einen Titel eingeben.'); return false; }
   if (streng && !felder.Typ) { showToast('Bitte einen Typ wählen.'); return false; }
+  if (streng && ['Termin', 'Geburtstag'].includes(felder.Typ) && !felder.Datum) { showToast(`Für einen ${felder.Typ} bitte ein Datum eingeben.`); return false; }
   if (document.getElementById('peBetrag').value.trim() && felder.Betrag === '') { showToast('Betrag nicht lesbar – bitte z. B. 84,20 eingeben.'); return false; }
   return true;
 }
@@ -1703,6 +1744,7 @@ function pePruefeMaske(felder, streng) {
 function peSpeichereNeu(status) {
   const felder = peLeseMaske();
   if (!pePruefeMaske(felder, !status)) return;
+  const kalender = peGewaehlterKalender();
   const eintrag = {
     ID: sdNeueId('pe_'),
     EingangAm: peHeute(),
@@ -1720,6 +1762,7 @@ function peSpeichereNeu(status) {
   showToast(eintrag.Status === 'Neu' ? 'Als unbearbeitet gespeichert.' : `Gespeichert: ${eintrag.Status} ✓`);
   peRenderAlles();
   peZeigeAnsicht(PE_STATUS_ARCHIV.includes(eintrag.Status) ? 'archiv' : 'eingang');
+  if (peAktionFehlt(eintrag)) peAktionAnlegen(eintrag.ID, { kalender });
 }
 
 function peAendere(id, aenderung) {
@@ -1728,21 +1771,36 @@ function peAendere(id, aenderung) {
   peRenderAlles();
 }
 
-function peSpeichereVorhanden(id) {
+// Felder, die in Termin/Aufgabe stehen → bei Änderung dort nachziehen
+const PE_AKTION_FELDER = ['Titel', 'Datum', 'Uhrzeit', 'Frist', 'Betrag', 'PartnerID', 'PersonID', 'Notiz', 'Verwendungszweck'];
+
+async function peSpeichereVorhanden(id) {
   const alt = peListe().find(e => e.ID === id);
   if (!alt) return;
   const felder = peLeseMaske();
   const bestaetigen = alt.Status === 'Neu';
-  if (!pePruefeMaske(felder, bestaetigen)) return;
+  if (!pePruefeMaske(felder, bestaetigen || peHatAktion(alt))) return;
+  const kalender = peGewaehlterKalender();
+  const typGeaendert = peHatAktion(alt) && felder.Typ !== alt.Typ;
+  let loeschen = false;
+  if (typGeaendert) {
+    loeschen = confirm(`Der Typ ist jetzt „${felder.Typ || '–'}“.\n\nBisherigen Termin/Aufgabe in Google löschen und passend neu anlegen?`);
+  }
   peAendere(id, { ...felder, ...(bestaetigen ? { Status: peStatusNachBestaetigung(felder.Typ) } : {}) });
   peSchliesseMaske();
   showToast('Gespeichert ✓');
+  if (loeschen) await peAktionLoeschen(id);
+  else if (!typGeaendert && PE_AKTION_FELDER.some(sp => String(felder[sp] ?? '') !== String(alt[sp] ?? ''))) await peAktionAktualisieren(id);
+  const jetzt = peListe().find(e => e.ID === id);
+  if (jetzt && peAktionFehlt(jetzt) && (bestaetigen || loeschen)) await peAktionAnlegen(id, { kalender });
 }
 
-function peSetzeStatus(id, status) {
+async function peSetzeStatus(id, status) {
   const alt = peListe().find(e => e.ID === id);
   if (!alt || alt.Status === status) { peSchliesseMaske(); return; }
   if (status === 'Verworfen' && !confirm('Eintrag verwerfen? Er bleibt im Archiv sichtbar.')) return;
+  const auchLoeschen = status === 'Verworfen' && peHatAktion(alt)
+    && confirm(`Zugehörige${alt.AktionRef && alt.AktionRef2 ? 'n Termin und Aufgabe' : peRefTeile(alt.AktionRef)?.art === 'event' ? 'n Termin' : ' Aufgabe'} auch in Google löschen?`);
   // Offene Änderungen in der Maske mitspeichern
   const felder = peLeseMaske();
   if (!felder.Titel) felder.Titel = alt.Titel;
@@ -1753,6 +1811,9 @@ function peSetzeStatus(id, status) {
   peAendere(id, aenderung);
   peSchliesseMaske();
   showToast(`Status: ${status} ✓`);
+  if (auchLoeschen) await peAktionLoeschen(id);
+  else if (['Erledigt', 'Bezahlt'].includes(status)) await peAufgabenAbhaken(id, true);
+  else if (status === 'Zugeordnet' && ['Erledigt', 'Bezahlt'].includes(alt.Status)) await peAufgabenAbhaken(id, false);
 }
 
 // Partner schnell anlegen (landet in den Stammdaten)
@@ -1788,6 +1849,479 @@ function peBeiPartnerWahl() {
   if (!personSel.value && p.standardPerson && [...personSel.options].some(o => o.value === p.standardPerson)) personSel.value = p.standardPerson;
 }
 
+/* ===== SEKTION: Aktionen (Google Kalender & Tasks) ===== */
+// Typ → Aktion (Konzept Abschnitt 5):
+//   Termin     → Kalendereintrag                          (AktionRef)
+//   Zahlung    → Aufgabe „Bezahlen: {Partner} {Betrag}“   (AktionRef)
+//   Besorgung  → Aufgabe „{Titel}“, fällig Frist bzw. Datum − 2 Tage
+//   Geburtstag → ganztägiger Termin (AktionRef) + Aufgabe „Geschenk besorgen“ 7 Tage vorher (AktionRef2)
+//   Info       → keine Aktion
+// Verweise: "event:<KalenderID>|<EventID>" bzw. "task:<ListenID>|<TaskID>".
+// Eine Aktion wird nur angelegt, wenn der jeweilige Verweis leer ist.
+// Aufgabenlisten gehören immer zu EINEM Google-Konto. Jedes Konto bekommt
+// deshalb seine eigene Liste „Posteingang“ (pe_taskliste, je Gerät gemerkt).
+const PE_TASKLISTE_TITEL = 'Posteingang';
+const PE_CAL_API = 'https://www.googleapis.com/calendar/v3';
+const PE_TASKS_API = 'https://tasks.googleapis.com/tasks/v1';
+const PE_TERMIN_DAUER_MIN = 60;
+
+function peRefTeile(ref) {
+  const m = String(ref || '').match(/^(event|task):([^|]+)\|(.+)$/);
+  return m ? { art: m[1], behaelter: m[2], id: m[3] } : null;
+}
+function peBrauchtTermin(e) { return ['Termin', 'Geburtstag'].includes(e.Typ); }
+function peBrauchtAufgabe(e) { return ['Zahlung', 'Besorgung'].includes(e.Typ); }
+function peHatAktion(e) { return !!(e.AktionRef || e.AktionRef2); }
+// Bestätigter Eintrag, dem noch Termin/Aufgabe fehlt
+function peAktionFehlt(e) {
+  if (!e || e.Status !== 'Zugeordnet') return false;
+  if ((peBrauchtTermin(e) || peBrauchtAufgabe(e)) && !e.AktionRef) return true;
+  return e.Typ === 'Geburtstag' && !e.AktionRef2;
+}
+
+// ── Google-Aufruf mit verständlichem Fehler ──
+async function peGoogle(methode, url, daten) {
+  if (!(await stelleGoogleTokenSicher())) {
+    const e = new Error('Nicht mit Google verbunden'); e.offline = true; throw e;
+  }
+  let res;
+  try {
+    res = await fetch(url, {
+      method: methode,
+      headers: { Authorization: `Bearer ${googleAccessToken.token}`, ...(daten ? { 'Content-Type': 'application/json' } : {}) },
+      body: daten ? JSON.stringify(daten) : undefined,
+    });
+  } catch (err) {
+    const e = new Error('Keine Verbindung (' + err.message + ')'); e.offline = true; throw e;
+  }
+  let antwort = null;
+  try { antwort = res.status === 204 ? null : await res.json(); } catch (_) { antwort = null; }
+  if (!res.ok) {
+    const e = new Error(`${res.status} ${antwort?.error?.message || res.statusText || ''}`.trim());
+    e.status = res.status;
+    throw e;
+  }
+  return antwort;
+}
+
+// ── Datum/Uhrzeit ──
+function peDatumPlus(iso, tage) {
+  const [j, m, t] = iso.split('-').map(Number);
+  return toLocalDateStr(new Date(j, m - 1, t + tage));
+}
+function peZeitzone() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Berlin'; } catch (_) { return 'Europe/Berlin'; }
+}
+function peFaellig(iso) { return iso ? `${iso}T00:00:00.000Z` : undefined; } // Tasks kennt nur das Datum
+
+// ── Kalender wählen: Partner → Person → Standardkalender → Hauptkalender ──
+function peKalenderListe() {
+  return sdAktive('kalender').filter(k => normZelle(k.GoogleKalenderID))
+    .map(k => ({ sdId: normZelle(k.ID), id: normZelle(k.GoogleKalenderID), name: normZelle(k.Bezeichnung) || normZelle(k.GoogleKalenderID),
+      verwendung: normZelle(k.Verwendung), standard: normZelle(k.Standard).toUpperCase() === 'TRUE' }));
+}
+function peKalenderFuer(e) {
+  const kal = peKalenderListe();
+  const partner = sdListe('partner').find(p => normZelle(p.ID) === e.PartnerID);
+  const ausPartner = partner && kal.find(k => k.sdId === normZelle(partner.StandardKalenderID));
+  if (ausPartner) return { ...ausPartner, grund: 'Partner' };
+  const person = pePersonInfo(e.PersonID);
+  if (person?.name) {
+    const n = person.name.toLowerCase();
+    const k = kal.find(k => [k.verwendung, k.name].some(t => t.toLowerCase().split(/[\s,;/+&]+/).includes(n)));
+    if (k) return { ...k, grund: 'Person' };
+  }
+  const std = kal.find(k => k.standard);
+  if (std) return { ...std, grund: 'Standard' };
+  return { id: 'primary', name: 'Hauptkalender', grund: 'Standard' };
+}
+function peKalenderName(id) {
+  if (id === 'primary') return 'Hauptkalender';
+  return peKalenderListe().find(k => k.id === id)?.name
+    || (LS.get('ff_calendarListCache', []) || []).find(c => c.id === id)?.name || 'Kalender';
+}
+
+// Kalender-Auswahl in der Maske (nur solange noch kein Termin angelegt ist)
+function peRenderKalenderWahl(eintrag) {
+  const e = eintrag || { ...(peMaskeId ? peListe().find(x => x.ID === peMaskeId) : {}), ...peLeseMaske() };
+  const zeile = document.getElementById('peKalenderZeile');
+  const zeigen = peBrauchtTermin(e) && !e.AktionRef;
+  zeile.hidden = !zeigen;
+  if (!zeigen) return;
+  const sel = document.getElementById('peKalender');
+  const bisher = sel.value;
+  const auto = peKalenderFuer(e);
+  const liste = peKalenderListe();
+  sel.innerHTML = `<option value="">Automatisch: ${escHtml(auto.name)}</option>`
+    + liste.map(k => `<option value="${escHtml(k.id)}">${escHtml(k.name)}</option>`).join('')
+    + (liste.some(k => k.id === 'primary') ? '' : '<option value="primary">Hauptkalender</option>');
+  if ([...sel.options].some(o => o.value === bisher)) sel.value = bisher;
+}
+
+// Info-Zeile in der Maske: was in Google angelegt ist bzw. fehlt
+function peRenderAktionInfo(e) {
+  const el = document.getElementById('peAktionInfo');
+  el.className = 'pe-aktion-info';
+  if (!e) { el.innerHTML = ''; return; }
+  const teile = [];
+  const r1 = peRefTeile(e.AktionRef), r2 = peRefTeile(e.AktionRef2);
+  if (r1?.art === 'event') teile.push(`📅 Termin in „${escHtml(peKalenderName(r1.behaelter))}“`);
+  if (r1?.art === 'task') teile.push('✅ Aufgabe in Google Tasks');
+  if (r2) teile.push('🎁 Geschenk-Aufgabe in Google Tasks');
+  if (peAktionFehlt(e)) {
+    el.classList.add('fehlt');
+    el.innerHTML = `${teile.length ? teile.join(' · ') + '<br>' : ''}⚠ ${peBrauchtTermin(e) && !e.AktionRef ? 'Termin' : 'Aufgabe'} noch nicht in Google angelegt.<button type="button" id="peAktionJetzt">Jetzt anlegen</button>`;
+    document.getElementById('peAktionJetzt').onclick = async () => {
+      const kalender = peGewaehlterKalender();
+      peSchliesseMaske();
+      await peAktionAnlegen(e.ID, { kalender });
+    };
+  } else {
+    el.innerHTML = teile.join(' · ');
+  }
+}
+
+// ── Inhalte für Google ──
+function peBeschreibung(e) {
+  const partner = pePartnerInfo(e.PartnerID);
+  const person = sdListe('personen').find(p => normZelle(p.ID) === e.PersonID);
+  const kuerzel = normZelle(person?.['Kürzel']);
+  return [
+    e.Notiz,
+    partner ? `Von: ${partner.name}` : '',
+    e.Betrag !== '' && e.Betrag != null ? `Betrag: ${peBetragText(e.Betrag)}` : '',
+    e.Verwendungszweck ? `Verwendungszweck: ${e.Verwendungszweck}` : '',
+    kuerzel ? `@${kuerzel}` : '', // Personen-Zuordnung wie in FamilyFlow (S3)
+    `Posteingang-ID: ${e.ID}`,
+  ].filter(Boolean).join('\n');
+}
+function peTerminDaten(e) {
+  const daten = { summary: e.Titel || '(ohne Titel)', description: peBeschreibung(e) };
+  if (e.Typ === 'Geburtstag' || !e.Uhrzeit) {
+    daten.start = { date: e.Datum };
+    daten.end = { date: peDatumPlus(e.Datum, 1) };
+  } else {
+    const [j, m, t] = e.Datum.split('-').map(Number);
+    const [h, min] = e.Uhrzeit.split(':').map(Number);
+    const ende = new Date(j, m - 1, t, h, min + PE_TERMIN_DAUER_MIN);
+    const zz = peZeitzone();
+    daten.start = { dateTime: `${e.Datum}T${e.Uhrzeit}:00`, timeZone: zz };
+    daten.end = { dateTime: `${toLocalDateStr(ende)}T${String(ende.getHours()).padStart(2, '0')}:${String(ende.getMinutes()).padStart(2, '0')}:00`, timeZone: zz };
+  }
+  return daten;
+}
+function peAufgabeDaten(e, art = 'haupt') {
+  if (art === 'geschenk') {
+    const tag = peDatumPlus(e.Datum, -7);
+    return { title: `Geschenk besorgen: ${e.Titel}`, due: peFaellig(tag < peHeute() ? peHeute() : tag), notes: peBeschreibung(e) };
+  }
+  if (e.Typ === 'Zahlung') {
+    const wer = pePartnerInfo(e.PartnerID)?.name || e.Titel;
+    const betrag = e.Betrag !== '' && e.Betrag != null ? ' ' + peBetragText(e.Betrag) : '';
+    return { title: `Bezahlen: ${wer}${betrag}`, due: peFaellig(e.Frist || e.Datum || ''), notes: peBeschreibung(e) };
+  }
+  // Besorgung
+  return { title: e.Titel || '(ohne Titel)', due: peFaellig(e.Frist || (e.Datum ? peDatumPlus(e.Datum, -2) : '')), notes: peBeschreibung(e) };
+}
+
+// ── Aufgabenliste „Posteingang“ des angemeldeten Kontos ──
+let _peListeLaeuft = null;
+function peTaskListe({ anlegen = true } = {}) {
+  const gemerkt = LS.get('pe_taskliste', null);
+  if (gemerkt?.id) return Promise.resolve(gemerkt.id);
+  if (_peListeLaeuft) return _peListeLaeuft;
+  _peListeLaeuft = (async () => {
+    let listen = [], seite = null;
+    do {
+      const d = await peGoogle('GET', `${PE_TASKS_API}/users/@me/lists?maxResults=100${seite ? '&pageToken=' + encodeURIComponent(seite) : ''}`);
+      listen = listen.concat(d?.items || []);
+      seite = d?.nextPageToken || null;
+    } while (seite);
+    let liste = listen.find(l => l.title === PE_TASKLISTE_TITEL);
+    if (!liste) {
+      if (!anlegen) return null;
+      liste = await peGoogle('POST', `${PE_TASKS_API}/users/@me/lists`, { title: PE_TASKLISTE_TITEL });
+      ffLog('info', 'pe_eingang', `Aufgabenliste „${PE_TASKLISTE_TITEL}“ in Google Tasks angelegt.`);
+    }
+    LS.set('pe_taskliste', { id: liste.id, titel: liste.title });
+    return liste.id;
+  })().finally(() => { _peListeLaeuft = null; });
+  return _peListeLaeuft;
+}
+async function peAufgabeAnlegen(daten) {
+  for (let versuch = 0; versuch < 2; versuch++) {
+    const liste = await peTaskListe();
+    try {
+      const t = await peGoogle('POST', `${PE_TASKS_API}/lists/${encodeURIComponent(liste)}/tasks`, daten);
+      return `task:${liste}|${t.id}`;
+    } catch (err) {
+      // Liste wurde in Google gelöscht → neu suchen/anlegen
+      if (err.status === 404 && versuch === 0) { localStorage.removeItem('pe_taskliste'); continue; }
+      throw err;
+    }
+  }
+}
+function peIstEigeneListe(listId) { return LS.get('pe_taskliste', null)?.id === listId; }
+
+// Auf diesem Gerät bestätigt, aber (noch) ohne Termin/Aufgabe, z. B. offline →
+// beim nächsten Abgleich nachholen. Nur dieses Gerät holt nach, damit nichts doppelt entsteht.
+function peMerkeOffen(id, kalender, an) {
+  const o = LS.get('pe_aktion_offen', {});
+  if (an) o[id] = { kalender: kalender || null }; else delete o[id];
+  LS.set('pe_aktion_offen', o);
+}
+
+// ── Anlegen ──
+const _peAktionLaeuft = {};
+async function peAktionAnlegen(id, { kalender = null, still = false } = {}) {
+  if (_peAktionLaeuft[id]) return _peAktionLaeuft[id];
+  _peAktionLaeuft[id] = (async () => {
+    const e = peListe().find(x => x.ID === id);
+    if (!peAktionFehlt(e)) { peMerkeOffen(id, null, false); return; }
+    const aend = {};
+    const angelegt = [];
+    try {
+      if (peBrauchtTermin(e) && !e.AktionRef) {
+        if (!ffHatScope(FF_SCOPE_KALENDER_SCHREIBEN)) {
+          const f = new Error('Kalender-Schreibrecht fehlt – bitte unter ⚙ „Google neu verbinden“ tippen.'); f.recht = true; throw f;
+        }
+        const kal = kalender || peKalenderFuer(e).id;
+        const ev = await peGoogle('POST', `${PE_CAL_API}/calendars/${encodeURIComponent(kal)}/events`, peTerminDaten(e));
+        aend.AktionRef = `event:${kal}|${ev.id}`;
+        angelegt.push(`Termin in „${peKalenderName(kal)}“`);
+      }
+      if (peBrauchtAufgabe(e) && !e.AktionRef) {
+        aend.AktionRef = await peAufgabeAnlegen(peAufgabeDaten(e));
+        angelegt.push('Aufgabe');
+      }
+      if (e.Typ === 'Geburtstag' && !e.AktionRef2) {
+        aend.AktionRef2 = await peAufgabeAnlegen(peAufgabeDaten(e, 'geschenk'));
+        angelegt.push('Geschenk-Aufgabe');
+      }
+      peMerkeOffen(id, null, false);
+      if (angelegt.length) showToast(`${angelegt.join(' + ')} angelegt ✓`, 3500);
+    } catch (err) {
+      peMerkeOffen(id, kalender, !!err.offline);
+      if (!err.offline || !still) {
+        ffLog(err.offline ? 'info' : 'fehler', 'pe_eingang', `Termin/Aufgabe für „${e.Titel}“: ${err.message}${err.offline ? ' – wird beim nächsten Abgleich nachgeholt.' : ''}`);
+      }
+      if (!still) showToast(err.offline ? 'Offline – Termin/Aufgabe wird später angelegt.' : `Nicht in Google angelegt: ${err.message}`, 6000);
+    } finally {
+      if (Object.keys(aend).length) {
+        const jetzt = peListe().find(x => x.ID === id) || e;
+        const ref1 = aend.AktionRef || jetzt.AktionRef, ref2 = aend.AktionRef2 || jetzt.AktionRef2;
+        aend.AktionTyp = [peRefTeile(ref1)?.art === 'event' ? 'Termin' : ref1 ? 'Aufgabe' : '', ref2 ? 'Aufgabe' : ''].filter(Boolean).join('+');
+        peAendere(id, aend);
+      }
+    }
+  })().finally(() => { delete _peAktionLaeuft[id]; });
+  return _peAktionLaeuft[id];
+}
+
+// Ein Verweis ist nur mit dem passenden Konto erreichbar. Fremde
+// Aufgabenlisten (anderes Google-Konto) werden übersprungen.
+async function peBearbeiteRef(ref, { termin, aufgabe }) {
+  const r = peRefTeile(ref);
+  if (!r) return 'leer';
+  if (r.art === 'task' && !peIstEigeneListe(r.behaelter)) {
+    await peTaskListe({ anlegen: false }).catch(() => null);
+    if (!peIstEigeneListe(r.behaelter)) return 'fremd';
+  }
+  const url = r.art === 'event'
+    ? `${PE_CAL_API}/calendars/${encodeURIComponent(r.behaelter)}/events/${encodeURIComponent(r.id)}`
+    : `${PE_TASKS_API}/lists/${encodeURIComponent(r.behaelter)}/tasks/${encodeURIComponent(r.id)}`;
+  const aufruf = r.art === 'event' ? termin : aufgabe;
+  if (!aufruf) return 'nichts';
+  try {
+    await aufruf(url);
+    return 'ok';
+  } catch (err) {
+    if ([404, 410].includes(err.status)) return 'weg';
+    if (err.status === 403 && r.art === 'event') return 'fremd';
+    throw err;
+  }
+}
+
+// ── Aktualisieren (Titel, Datum, …) ──
+async function peAktionAktualisieren(id) {
+  const e = peListe().find(x => x.ID === id);
+  if (!e || !peHatAktion(e)) return;
+  const meldungen = [];
+  try {
+    for (const [ref, art] of [[e.AktionRef, 'haupt'], [e.AktionRef2, 'geschenk']]) {
+      if (!ref) continue;
+      if (peRefTeile(ref)?.art === 'event' && !ffHatScope(FF_SCOPE_KALENDER_SCHREIBEN)) { meldungen.push('Kalender-Schreibrecht fehlt'); continue; }
+      const ergebnis = await peBearbeiteRef(ref, {
+        termin: (url) => peGoogle('PATCH', url, peTerminDaten(e)),
+        aufgabe: (url) => { const d = peAufgabeDaten(e, art); return peGoogle('PATCH', url, { title: d.title, due: d.due || null, notes: d.notes }); },
+      });
+      if (ergebnis === 'fremd') meldungen.push('Aufgabe gehört zu einem anderen Google-Konto – dort nicht geändert');
+      if (ergebnis === 'weg') meldungen.push(`${art === 'geschenk' ? 'Geschenk-Aufgabe' : peRefTeile(ref).art === 'event' ? 'Termin' : 'Aufgabe'} existiert in Google nicht mehr`);
+    }
+    if (meldungen.length) { ffLog('info', 'pe_eingang', `„${e.Titel}“: ${meldungen.join('; ')}.`); showToast(meldungen[0], 5000); }
+    else showToast('Auch in Google aktualisiert ✓');
+  } catch (err) {
+    ffLog('fehler', 'pe_eingang', `Termin/Aufgabe für „${e.Titel}“ aktualisieren: ${err.message}`);
+    showToast(`Google nicht aktualisiert: ${err.message}`, 6000);
+  }
+}
+
+// ── Löschen (Verwerfen oder Typwechsel) ──
+async function peAktionLoeschen(id) {
+  const e = peListe().find(x => x.ID === id);
+  if (!e || !peHatAktion(e)) return;
+  const aend = {};
+  const offen = [];
+  try {
+    for (const feld of ['AktionRef', 'AktionRef2']) {
+      if (!e[feld]) continue;
+      const ergebnis = await peBearbeiteRef(e[feld], {
+        termin: (url) => peGoogle('DELETE', url),
+        aufgabe: (url) => peGoogle('DELETE', url),
+      });
+      if (['ok', 'weg'].includes(ergebnis)) aend[feld] = '';
+      else offen.push(ergebnis === 'fremd' ? 'Aufgabe eines anderen Google-Kontos' : 'Termin (kein Schreibrecht)');
+    }
+    if (offen.length) {
+      ffLog('info', 'pe_eingang', `„${e.Titel}“: nicht gelöscht – ${offen.join(', ')}. Bitte dort von Hand löschen.`);
+      showToast('Teilweise gelöscht – siehe Fehlerlog.', 5000);
+    } else showToast('In Google gelöscht ✓');
+  } catch (err) {
+    ffLog('fehler', 'pe_eingang', `Termin/Aufgabe für „${e.Titel}“ löschen: ${err.message}`);
+    showToast(`Nicht gelöscht: ${err.message}`, 6000);
+  } finally {
+    if (Object.keys(aend).length) {
+      const rest = { AktionRef: e.AktionRef, AktionRef2: e.AktionRef2, ...aend };
+      aend.AktionTyp = rest.AktionRef || rest.AktionRef2 ? e.AktionTyp : '';
+      peAendere(id, aend);
+    }
+  }
+}
+
+// ── Abhaken / wieder öffnen ──
+async function peAufgabenAbhaken(id, erledigt) {
+  const e = peListe().find(x => x.ID === id);
+  if (!e) return;
+  // Bei Zahlung/Besorgung die Hauptaufgabe; beim Geburtstag die Geschenk-Aufgabe
+  const refs = [e.AktionRef, e.AktionRef2].filter(r => peRefTeile(r)?.art === 'task');
+  if (!refs.length) return;
+  try {
+    let fremd = false;
+    for (const ref of refs) {
+      const ergebnis = await peBearbeiteRef(ref, {
+        aufgabe: (url) => peGoogle('PATCH', url, erledigt ? { status: 'completed' } : { status: 'needsAction', completed: null }),
+      });
+      if (ergebnis === 'fremd') fremd = true;
+    }
+    if (fremd) ffLog('info', 'pe_eingang', `„${e.Titel}“: Aufgabe gehört zu einem anderen Google-Konto – wird dort beim nächsten Abgleich ${erledigt ? 'abgehakt' : 'wieder geöffnet'}.`);
+  } catch (err) {
+    ffLog(err.offline ? 'info' : 'fehler', 'pe_eingang', `Aufgabe für „${e.Titel}“ ${erledigt ? 'abhaken' : 'öffnen'}: ${err.message}${err.offline ? ' – wird beim nächsten Abgleich nachgeholt.' : ''}`);
+  }
+}
+
+// ── Rückkopplung beim Abgleich ──
+// • Aufgabe in Google abgehakt → Zahlung „Bezahlt“, Besorgung „Erledigt“
+// • im Posteingang erledigt, Aufgabe noch offen → Aufgabe abhaken (und umgekehrt
+//   wieder öffnen, wenn der Eintrag nach dem Abhaken wieder geöffnet wurde)
+// • Termin/Geburtstag, dessen Datum vorbei ist → „Erledigt“
+// • auf diesem Gerät offen gebliebene Aktionen nachholen
+function peGeaendertAm(e) {
+  const q = ladeSyncQueue('pe_eingang').aend[e.ID]?.ts || '';
+  const ts = normZelle(e['ZuletztGeändert']);
+  return q > ts ? q : ts;
+}
+let _peRueckLaeuft = null;
+function peRueckkopplung() {
+  if (_peRueckLaeuft) return _peRueckLaeuft;
+  _peRueckLaeuft = (async () => {
+    const heute = peHeute();
+    const aenderungen = {};
+    // Termine in der Vergangenheit
+    peListe().forEach(e => {
+      if (e.Status === 'Zugeordnet' && peBrauchtTermin(e) && e.Datum && e.Datum < heute) {
+        aenderungen[e.ID] = { Status: 'Erledigt', ErledigtAm: e.Datum };
+      }
+    });
+    if (isGoogleConnected()) {
+      try {
+        // Offene Aktionen dieses Geräts nachholen
+        for (const [id, o] of Object.entries(LS.get('pe_aktion_offen', {}))) {
+          await peAktionAnlegen(id, { kalender: o.kalender, still: true });
+        }
+        const listeId = await peTaskListe({ anlegen: false });
+        if (listeId) {
+          let tasks = [], seite = null;
+          do {
+            const d = await peGoogle('GET', `${PE_TASKS_API}/lists/${encodeURIComponent(listeId)}/tasks?showCompleted=true&showHidden=true&maxResults=100${seite ? '&pageToken=' + encodeURIComponent(seite) : ''}`);
+            tasks = tasks.concat(d?.items || []);
+            seite = d?.nextPageToken || null;
+          } while (seite);
+          const nachId = new Map(tasks.map(t => [t.id, t]));
+          for (const e of peListe()) {
+            const r = peRefTeile(e.AktionRef);
+            if (!r || r.art !== 'task' || r.behaelter !== listeId || aenderungen[e.ID]) continue;
+            const t = nachId.get(r.id);
+            if (!t) continue;
+            const erledigt = t.status === 'completed';
+            if (erledigt && e.Status === 'Zugeordnet') {
+              if (!t.completed || t.completed > peGeaendertAm(e)) {
+                aenderungen[e.ID] = { Status: e.Typ === 'Zahlung' ? 'Bezahlt' : 'Erledigt', ErledigtAm: t.completed ? toLocalDateStr(new Date(t.completed)) : heute };
+              } else {
+                await peAufgabenAbhaken(e.ID, false); // im Posteingang später wieder geöffnet
+              }
+            } else if (!erledigt && ['Erledigt', 'Bezahlt'].includes(e.Status)) {
+              await peAufgabenAbhaken(e.ID, true);
+            }
+          }
+          // Geschenk-Aufgabe mit abhaken, wenn der Geburtstag erledigt ist
+          for (const e of peListe()) {
+            const r2 = peRefTeile(e.AktionRef2);
+            const status = aenderungen[e.ID]?.Status || e.Status;
+            if (r2 && r2.behaelter === listeId && ['Erledigt', 'Abgelegt'].includes(status)) {
+              const t = nachId.get(r2.id);
+              if (t && t.status !== 'completed' && e.Datum && e.Datum < heute) await peAufgabenAbhaken(e.ID, true);
+            }
+          }
+        }
+      } catch (err) {
+        if (err.status === 404) localStorage.removeItem('pe_taskliste');
+        if (!err.offline) ffLog('fehler', 'pe_eingang', `Abgleich mit Google Tasks: ${err.message}`);
+      }
+    }
+    const ids = Object.keys(aenderungen);
+    if (ids.length) {
+      peSpeichereListe(peListe().map(e => (aenderungen[e.ID] ? { ...e, ...aenderungen[e.ID] } : e)));
+      await meldeAenderung('pe_eingang');
+      peRenderAlles();
+    }
+  })().finally(() => { _peRueckLaeuft = null; });
+  return _peRueckLaeuft;
+}
+
+// ── Einstellungen: Karte „Termine & Aufgaben“ ──
+function peRenderAktionenKarte() {
+  const el = document.getElementById('peAktionenInhalt');
+  if (!el) return;
+  const verbunden = isGoogleConnected();
+  const recht = ffHatScope(FF_SCOPE_KALENDER_SCHREIBEN);
+  const liste = LS.get('pe_taskliste', null);
+  const std = peKalenderFuer({});
+  el.innerHTML = `
+    <div class="pe-status-zeile"><span>Kalender anlegen</span>${recht ? '<span class="ok-text">✓ erlaubt</span>' : '<button type="button" class="connect-btn" id="peRechtBtn">Google neu verbinden</button>'}</div>
+    ${recht ? '' : '<p class="pe-text muted">Für Termine braucht die App einmalig das Recht „Termine anlegen“. Google fragt danach – bitte dort alle Haken setzen.</p>'}
+    <div class="pe-status-zeile"><span>Standardkalender</span><b>${escHtml(std.name)}</b></div>
+    <div class="pe-status-zeile"><span>Aufgabenliste</span>${liste ? `<b>${escHtml(liste.titel)} ✓</b>` : `<button type="button" class="connect-btn secondary" id="peListeBtn"${verbunden ? '' : ' disabled'}>„${PE_TASKLISTE_TITEL}“ einrichten</button>`}</div>
+    <p class="pe-text muted">Termine landen im Kalender des Partners, sonst der Person, sonst im Standardkalender (Stammdaten → Kalender). Aufgaben landen in der Liste „${PE_TASKLISTE_TITEL}“ – jedes Google-Konto hat seine eigene. Abhaken in Google Tasks setzt den Eintrag hier auf „Bezahlt“ bzw. „Erledigt“.</p>`;
+  const rb = document.getElementById('peRechtBtn');
+  if (rb) rb.onclick = () => connectGoogle();
+  const lb = document.getElementById('peListeBtn');
+  if (lb) lb.onclick = async () => {
+    try { await peTaskListe(); showToast('Aufgabenliste bereit ✓'); }
+    catch (err) { ffLog('fehler', 'pe_eingang', `Aufgabenliste: ${err.message}`); showToast(`Fehler: ${err.message}`, 6000); }
+    peRenderAktionenKarte();
+  };
+}
+
 /* ===== SEKTION: Einstellungen & Einrichtung ===== */
 function peRenderEinstellungen() {
   const verbunden = isGoogleConnected();
@@ -1816,6 +2350,8 @@ function peRenderEinstellungen() {
       <div class="pe-knopfzeile"><a class="connect-btn secondary" href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(id)}/edit" target="_blank" rel="noopener">Sheet öffnen ↗</a></div>
       <p class="pe-text muted" style="margin-top:12px">Das Sheet einmal in Google mit allen teilen, die den Posteingang nutzen. Die Verknüpfung steht in den Stammdaten (Konfiguration → PosteingangSheetID) und gilt damit auf allen Geräten.</p>`;
   }
+
+  peRenderAktionenKarte();
 
   const sel = document.getElementById('peIchWahl');
   const ich = peIch();
@@ -1881,6 +2417,7 @@ function peAbgleich() {
     try {
       await synchronisiereStammdaten();
       if (peSheetId()) await synchronisiereBereich('pe_eingang');
+      await peRueckkopplung();
     } finally {
       _peAbgleichLaeuft = null;
       peRenderAlles();
@@ -1906,7 +2443,9 @@ function peSetup() {
   document.getElementById('peNeuWeiter').onclick = peNeuAusText;
   document.getElementById('peNeuLeer').onclick = () => { document.getElementById('peNeuText').value = ''; };
   document.getElementById('pePartnerNeu').onclick = peNeuerPartner;
-  document.getElementById('pePartner').onchange = peBeiPartnerWahl;
+  document.getElementById('pePartner').onchange = () => { peBeiPartnerWahl(); peRenderKalenderWahl(null); };
+  document.getElementById('peTyp').onchange = () => peRenderKalenderWahl(null);
+  document.getElementById('pePerson').onchange = () => peRenderKalenderWahl(null);
   document.getElementById('peGoogleBtn').onclick = () => connectGoogle();
   document.getElementById('peMaske').addEventListener('click', (ev) => { if (ev.target.id === 'peMaske') peSchliesseMaske(); });
   setupSyncPanel();

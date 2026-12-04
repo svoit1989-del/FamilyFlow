@@ -1,5 +1,16 @@
 # Changelog FamilyFlow
 
+## 1.6.0 – 04.12.2026 · Phase P2: Aktionen (FF-CORE 1.4)
+- Posteingang legt beim Übernehmen automatisch an: Termin → Kalendereintrag (mit Uhrzeit 1 Stunde, sonst ganztägig); Zahlung → Aufgabe „Bezahlen: {Partner} {Betrag}“ fällig zur Frist; Besorgung → Aufgabe fällig zur Frist bzw. Datum − 2 Tage; Geburtstag → ganztägiger Termin + Aufgabe „Geschenk besorgen“ 7 Tage vorher; Info → nichts.
+- Kalender: Partner (Standard-Kalender) → Person (Kalender, dessen Bezeichnung/Verwendung den Namen enthält) → Standardkalender aus den Stammdaten → Hauptkalender. In der Maske sichtbar und änderbar.
+- Aufgaben landen in der Liste „Posteingang“ in Google Tasks, die die App je Google-Konto selbst anlegt (Listen lassen sich in Google nicht teilen). Notiz mit Betrag, Verwendungszweck, `@Kürzel` der Person und „Posteingang-ID“.
+- Verweise in `AktionRef`/`AktionRef2`; angelegt wird nur, wenn der Verweis leer ist (kein Doppelanlegen). Fehlt etwas, steht „⚠ nicht in Google“ am Eintrag und „Jetzt anlegen“ in der Maske; offline Bestätigtes wird beim nächsten Abgleich nachgeholt.
+- Bearbeiten ändert Termin/Aufgabe mit (Titel, Datum, Uhrzeit, Frist, Betrag …). Typ gewechselt → auf Rückfrage alt löschen und neu anlegen. Verwerfen fragt, ob Termin/Aufgabe auch gelöscht werden sollen.
+- Rückkopplung beim Abgleich: Aufgabe in Google Tasks abgehakt → „Bezahlt“ bzw. „Erledigt“; im Posteingang erledigt/wieder geöffnet → Aufgabe abgehakt/geöffnet; Termin/Geburtstag vorbei → „Erledigt“.
+- Neues Google-Recht „Termine anlegen“ (calendar.events). Google fragt einmal neu nach Zustimmung; fehlt das Recht, zeigt ⚙ „Google neu verbinden“.
+- Sync-Schicht: Ändert sich ein Eintrag lokal, während er gerade ins Sheet geschrieben wird, entsteht kein Schein-Konflikt „auf zwei Geräten geändert“ mehr.
+- Posteingang: Zähler am Reiter „Eingang“ verschwindet bei 0.
+
 ## 1.5.0 – 03.12.2026 · Phase P1: Posteingang-Gerüst (FF-CORE 1.3)
 - Neue Seite `posteingang.html` mit Zurück-Link zum FamilyManager, Reitern Eingang · Neu · Archiv und ⚙ für Einstellungen und „Sync & Fehlerlog“.
 - Erfassen per Texteingabe → Bestätigungsmaske (Typ, Titel, Person, Partner, Datum, Uhrzeit, Frist, Betrag, Verwendungszweck, Notiz, erfasster Text) mit Auswahl aus den Stammdaten; neuer Partner direkt aus der Maske anlegbar (landet in den Stammdaten).

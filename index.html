@@ -2291,7 +2291,7 @@ select.modal-input { background: #fff; }
 
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script>
-/* ===== FF-CORE v1.3 · SEKTION: Basis ===== */
+/* ===== FF-CORE v1.4 · SEKTION: Basis ===== */
 // ══════════════════════════════════════════════════════════════
 // FF-CORE: gemeinsamer Kern von FamilyFlow (index.html) und Posteingang
 // (posteingang.html). Dieser <script>-Block ist in BEIDEN Dateien
@@ -2311,7 +2311,7 @@ select.modal-input { background: #fff; }
 //      allesSynchronisieren()            – "Jetzt synchronisieren" (sonst alle Bereiche)
 //      nachSyncAnzeigen()                – Ansichten nach "Jetzt synchronisieren"
 //      nachStammdatenAbgleich(tab, items)– nach Abgleich eines Stammdaten-Tabs
-const FF_CORE_VERSION = '1.3';
+const FF_CORE_VERSION = '1.4';
 const ffApp = { name: 'App', version: '' };
 const ffHooks = {};
 function ffVersionText() {
@@ -2358,6 +2358,7 @@ function extrahiereSheetId(raw) {
 const GOOGLE_CLIENT_ID = '936464755463-i9a3gjjmn6pdfn1eu85tqhv8nvos2njn.apps.googleusercontent.com';
 const GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/calendar.readonly',
+  'https://www.googleapis.com/auth/calendar.events', // Termine anlegen (Posteingang) – nur Ereignisse, keine Kalender-Einstellungen
   'https://www.googleapis.com/auth/tasks', // Vollzugriff (nicht nur readonly) -- nötig fürs Zurückschreiben beim Abhaken
   'https://www.googleapis.com/auth/spreadsheets', // Vorrat + Wartung werden über Google Sheets synchronisiert
 ].join(' ');
@@ -2388,6 +2389,7 @@ function initGoogleAuth() {
       googleAccessToken = {
         token: resp.access_token,
         expiresAt: Date.now() + (resp.expires_in * 1000) - 60000,
+        scope: resp.scope || '', // tatsächlich erteilte Rechte (Nutzer kann einzelne abwählen)
       };
       LS.set('ff_google_token', googleAccessToken);
       if (warter) { warter(true); renderConnectionsSicher(); return; }
@@ -2430,6 +2432,12 @@ function stelleGoogleTokenSicher() {
 function renderConnectionsSicher() {
   ffHooks.statusGeaendert?.();
   renderSyncPanelSicher();
+}
+// Wurde ein bestimmtes Recht erteilt? Ältere gespeicherte Anmeldungen ohne
+// Rechte-Angabe zählen als "nicht erteilt" → einmal neu verbinden.
+const FF_SCOPE_KALENDER_SCHREIBEN = 'https://www.googleapis.com/auth/calendar.events';
+function ffHatScope(scope) {
+  return String(googleAccessToken?.scope || LS.get('ff_google_token', null)?.scope || '').split(/\s+/).includes(scope);
 }
 function connectGoogle() {
   if (!googleTokenClient) { showToast('Google-Login wird noch geladen…'); return; }
@@ -2541,7 +2549,7 @@ async function legeSheetTabAn(spreadsheetId, titel) {
 function a1(tab, bereich = '') {
   return `'${tab.replace(/'/g, "''")}'${bereich ? '!' + bereich : ''}`;
 }
-/* ===== FF-CORE v1.3 · SEKTION: Sync-Schicht ===== */
+/* ===== FF-CORE v1.4 · SEKTION: Sync-Schicht ===== */
 // ══════════════════════════════════════════════════════════════
 // Tabellen-agnostische Zeilen-Synchronisation zwischen localStorage und
 // Google Sheets. Wird in FamilyFlow UND (später) posteingang.html identisch
@@ -2984,7 +2992,17 @@ async function _synchronisiere(name) {
 
     // Während des Schreibens lokal geändert? Dann nicht überschreiben,
     // sondern neu abgleichen (die Änderung steht bereits in der Warteschlange).
-    if (lokalSignatur() !== signaturVorher) return 'nochmal';
+    // Das gerade Geschriebene als Sheet-Stand merken, damit der nächste Lauf
+    // es als eigenen Stand erkennt und keinen Schein-Konflikt meldet.
+    if (lokalSignatur() !== signaturVorher) {
+      if (mussSchreiben) {
+        const b = { ...(ladeSyncBasis(name) || {}) };
+        ausgabe.forEach(a => { b[a.id] = { l: b[a.id]?.l ?? '', r: zeilenHash(a.zeile, tsIdx) }; });
+        LS.set(syncKey('basis', name), b);
+        LS.set(syncKey('sheet', name), spreadsheetId);
+      }
+      return 'nochmal';
+    }
 
     // ── Lokal übernehmen + neue Basis
     const neueBasis = {};
@@ -3142,7 +3160,7 @@ function setupSyncPanel() {
 }
 /* ===== ENDE FF-CORE · SEKTION: Sync-Schicht ===== */
 
-/* ===== FF-CORE v1.3 · SEKTION: Stammdaten ===== */
+/* ===== FF-CORE v1.4 · SEKTION: Stammdaten ===== */
 // ══════════════════════════════════════════════════════════════
 // Zentrales Sheet "Stammdaten" für FamilyFlow und Posteingang. Jeder Tab ist
 // ein eigener Sync-Bereich (sd_<tab>) und liegt lokal unter localStorage
@@ -8175,7 +8193,7 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
 
 // ── FF-CORE: Anbindung von FamilyFlow ─────────────────────────
 ffApp.name = 'FamilyFlow';
-ffApp.version = '1.5.0';
+ffApp.version = '1.6.0';
 ffHooks.googleVerbunden = () => onGoogleConnected();
 ffHooks.statusGeaendert = () => { if (document.getElementById('sheetsStatus')) renderConnections(); };
 ffHooks.offeneNachreichen = () => { if (LS.get('ff_gegessen_offen', []).length) sendeGegessenWarteschlange(); };
