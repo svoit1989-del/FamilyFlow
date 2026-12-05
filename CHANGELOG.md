@@ -1,5 +1,14 @@
 # Changelog FamilyFlow
 
+## 1.7.0 – 05.12.2026 · Phase P3: Erkennung (Regeln + Lernen)
+- Beim Erfassen per Text füllt der Posteingang die Maske vor: Datum (24.12.2026, 24.12.26, 24.12., „3. Juli“, mit Wochentag, heute/morgen/übermorgen; ohne Jahr → nächstes Vorkommen), Uhrzeit (17 Uhr, 17:30, 17.30 Uhr, „von 15 bis 18 Uhr“), Frist („zahlbar bis“, „fällig am“, „bis zum“, „spätestens“), Betrag („Gesamtbetrag/zu zahlen“ bevorzugt, sonst der größte), IBAN (mit Prüfsumme), Rechnungs-/Kundennummer → Verwendungszweck, Betreff → Titel. Rechnungsdatum u. Ä. wird nicht als Termin genommen.
+- Partner über Name und Suchbegriffe (Groß-/Kleinschreibung und Umlaute egal; Domain, Mailadresse, IBAN, Nummern), Person über Name oder `@Kürzel`.
+- Typvorschlag: Vorgabe zum Partner (bzw. zu IBAN/Domain) → Standardtyp des Partners → Stichwort-Vorgaben (Datum + Uhrzeit zählen zusätzlich für „Termin“) → sonst Termin bei Uhrzeit, ansonsten Info.
+- Vorgeschlagene Felder tragen die Markierung „erkannt“ (Quelle beim Antippen/Darüberfahren); eigene Änderung entfernt sie. Partner von Hand gewählt → Typ/Person werden für diesen Partner neu vorgeschlagen.
+- Lernen: Weicht beim Bestätigen Typ oder Person vom Vorschlag für den Partner ab, entsteht bzw. ändert sich eine Vorgabe „Partner“ (Herkunft Gelernt, Treffer +1) im Stammdaten-Reiter „Vorgaben“. Bei von Hand gewähltem Partner werden Absender-Domain/-Adresse und IBAN als Suchbegriffe gemerkt.
+- Unbekannter Absender („Von:“-Zeile, Briefkopf) → Hinweis „Als Partner anlegen“ mit vorausgefülltem Namen und Domain.
+- Unbearbeitete Einträge: Beim Öffnen werden nur leere Felder aus dem erfassten Text ergänzt.
+
 ## 1.6.0 – 04.12.2026 · Phase P2: Aktionen (FF-CORE 1.4)
 - Posteingang legt beim Übernehmen automatisch an: Termin → Kalendereintrag (mit Uhrzeit 1 Stunde, sonst ganztägig); Zahlung → Aufgabe „Bezahlen: {Partner} {Betrag}“ fällig zur Frist; Besorgung → Aufgabe fällig zur Frist bzw. Datum − 2 Tage; Geburtstag → ganztägiger Termin + Aufgabe „Geschenk besorgen“ 7 Tage vorher; Info → nichts.
 - Kalender: Partner (Standard-Kalender) → Person (Kalender, dessen Bezeichnung/Verwendung den Namen enthält) → Standardkalender aus den Stammdaten → Hauptkalender. In der Maske sichtbar und änderbar.

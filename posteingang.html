@@ -157,6 +157,11 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
 .pe-aktion-info.fehlt { color: var(--status-mid); font-weight: 700; }
 .pe-aktion-info button { margin-left: 6px; background: var(--forest); color: var(--cream); font-size: 0.75rem; font-weight: 700; padding: 5px 10px; border-radius: 99px; }
 .pe-warn { color: var(--status-mid); font-weight: 700; }
+.pe-erkannt {
+  display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 99px;
+  background: rgba(74,124,89,0.14); color: var(--green); font-size: 0.64rem; font-weight: 800; letter-spacing: 0.02em;
+}
+#peAbsenderHinweis[hidden] { display: none; }
 
 /* ===== SEKTION: Liste ===== */
 .filter-chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; }
@@ -267,7 +272,7 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
           <button type="button" class="connect-btn secondary" id="peNeuLeer">Leeren</button>
         </div>
       </div>
-      <p class="pe-text muted">Foto und Screenshot mit Texterkennung folgen in einer späteren Version.</p>
+      <p class="pe-text muted">Die App schlägt Typ, Datum, Uhrzeit, Frist, Betrag, Partner und Person vor (markiert mit „erkannt“). Korrigierst du Typ oder Person, merkt sie sich das für diesen Partner. Foto und Screenshot folgen in einer späteren Version.</p>
     </section>
 
     <!-- ARCHIV -->
@@ -333,6 +338,7 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
         <select class="modal-input" id="pePartner"></select>
         <button type="button" class="pe-plus" id="pePartnerNeu" title="Neuen Partner anlegen">+</button>
       </div>
+      <div class="pe-aktion-info fehlt" id="peAbsenderHinweis" hidden></div>
       <div id="peKalenderZeile">
         <label class="modal-label" for="peKalender">Kalender</label>
         <select class="modal-input" id="peKalender"></select>
@@ -1325,7 +1331,7 @@ function sdKuerzel(name, alleNamen) {
   <script>
 /* ===== SEKTION: Grundlagen (Posteingang) ===== */
 ffApp.name = 'Posteingang';
-ffApp.version = '1.6.0';
+ffApp.version = '1.7.0';
 
 const PE_SPALTEN = ['ID', 'EingangAm', 'ErfasstVon', 'Quelle', 'Typ', 'Titel', 'PersonID', 'PartnerID', 'Datum', 'Uhrzeit',
   'Frist', 'Betrag', 'Verwendungszweck', 'Status', 'AktionTyp', 'AktionRef', 'AktionRef2', 'BelegLink', 'Rohtext', 'Notiz',
@@ -1619,20 +1625,512 @@ function peRenderAlles() {
   if (peAktiveAnsicht === 'einstellungen') peRenderEinstellungen();
 }
 
+/* ===== SEKTION: Erkennung – Parser (reine Funktionen) ===== */
+// Liest aus Freitext Datum, Uhrzeit, Frist, Betrag, IBAN, Rechnungs-/Kunden-
+// nummer, Betreff und Absender. Keine Seiteneffekte, kein Zugriff auf
+// Stammdaten – "heute" wird übergeben, damit sich alles testen lässt.
+//
+// Testfälle (heute = 2026-12-05):
+//   peParse('Kita Laternenfest 11.11. 17 Uhr')            → datum 2027-11-11, uhrzeit 17:00
+//   peParse('Elternabend am Do, 10.12.2026 um 19:30')      → datum 2026-12-10, uhrzeit 19:30
+//   peParse('Sommerfest am 3. Juli von 15 bis 18 Uhr')     → datum 2027-07-03, uhrzeit 15:00
+//   peParse('Treffen 24.12.26, 17.30 Uhr')                 → datum 2026-12-24, uhrzeit 17:30
+//   peParse('Rechnungsdatum: 01.12.2026\nGesamtbetrag 84,20 €\nzahlbar bis 15.12.2026')
+//                                                          → frist 2026-12-15, betrag 84.2, datum leer
+//   peParse('Summe EUR 1.234,56')                          → betrag 1234.56
+//   peParse('Netto 70,00 € MwSt 13,30 € zu zahlen: 83,30 €') → betrag 83.3 (Schlüsselwort vor Größtem)
+//   peParse('IBAN: DE89 3704 0044 0532 0130 00')            → iban DE89370400440532013000 (Prüfsumme geprüft)
+//   peParse('Rechnungsnummer: RE-2026-0815 Kundennr. 4711') → rechnungsnr RE-2026-0815, kundennr 4711
+//   peParse('Anmeldung bis spätestens 20. November')        → frist 2026-11-20 → nächstes Vorkommen 2027-11-20
+//   peParse('morgen 9 Uhr Zahnarzt')                        → datum 2026-12-06, uhrzeit 09:00
+//   peParse('Von: Stadtwerke Musterstadt <info@stadtwerke-muster.de>') → absender.name, domain stadtwerke-muster.de
+
+const PE_MONATE = { jan: 1, januar: 1, feb: 2, februar: 2, mär: 3, mrz: 3, märz: 3, maerz: 3, apr: 4, april: 4, mai: 5, jun: 6, juni: 6,
+  jul: 7, juli: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9, okt: 10, oktober: 10, nov: 11, november: 11, dez: 12, dezember: 12 };
+const PE_FREIMAIL = ['gmail.com', 'googlemail.com', 'web.de', 'gmx.de', 'gmx.net', 'gmx.at', 'gmx.ch', 't-online.de', 'outlook.com', 'outlook.de',
+  'hotmail.com', 'hotmail.de', 'live.de', 'live.com', 'yahoo.com', 'yahoo.de', 'icloud.com', 'me.com', 'posteo.de', 'freenet.de', 'mail.de', 'aol.com', 'arcor.de'];
+
+// Normalisieren für Vergleiche: klein, Umlaute ausgeschrieben, Satzzeichen → Leerzeichen
+function peNorm(s) {
+  return String(s || '').toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9@.\-]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+// Nur Buchstaben/Ziffern (für IBAN, Kundennummern mit Leerzeichen)
+function peKompakt(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+
+function peGueltigesDatum(j, m, t) {
+  if (!(m >= 1 && m <= 12 && t >= 1)) return false;
+  return t <= new Date(j, m, 0).getDate();
+}
+function peIsoAus(j, m, t) { return `${j}-${String(m).padStart(2, '0')}-${String(t).padStart(2, '0')}`; }
+// Jahr fehlt → nächstes Vorkommen ab heute
+function peMitJahr(m, t, heute) {
+  const j0 = Number(heute.slice(0, 4));
+  for (const j of [j0, j0 + 1]) {
+    if (peGueltigesDatum(j, m, t) && peIsoAus(j, m, t) >= heute) return peIsoAus(j, m, t);
+  }
+  return peGueltigesDatum(j0 + 1, m, t) ? peIsoAus(j0 + 1, m, t) : null;
+}
+function pePlusTage(heute, n) {
+  const [j, m, t] = heute.split('-').map(Number);
+  return toLocalDateStr(new Date(j, m - 1, t + n));
+}
+
+// Alle Datumsangaben mit Position und Art (frist | beleg | termin)
+function peFindeDaten(text, heute) {
+  const treffer = [];
+  const dazu = (iso, index, laenge) => { if (iso) treffer.push({ iso, index, laenge }); };
+  let m;
+  // 2026-12-24
+  const reIso = /(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/g;
+  while ((m = reIso.exec(text))) if (peGueltigesDatum(+m[1], +m[2], +m[3])) dazu(peIsoAus(+m[1], +m[2], +m[3]), m.index, m[0].length);
+  // 24.12.2026 · 24.12.26 · 24.12. (nicht "17.30 Uhr", nicht Beträge)
+  const rePunkt = /(?<![\d.,])(\d{1,2})\.\s?(\d{1,2})\.(?:\s?(\d{4}|\d{2})(?!\d))?(?!\d|\s*Uhr)/g;
+  while ((m = rePunkt.exec(text))) {
+    const t = +m[1], mo = +m[2];
+    let iso = null;
+    if (m[3]) { const j = m[3].length === 2 ? 2000 + +m[3] : +m[3]; if (peGueltigesDatum(j, mo, t)) iso = peIsoAus(j, mo, t); }
+    else if (peGueltigesDatum(2000, mo, t) || (mo === 2 && t === 29)) iso = peMitJahr(mo, t, heute);
+    dazu(iso, m.index, m[0].length);
+  }
+  // 3. Juli 2027 · 3 Juli · 3. Dez.
+  const reMonat = /(?<!\d)(\d{1,2})\.?\s*(januar|jan|februar|feb|märz|maerz|mär|mrz|april|apr|mai|juni|jun|juli|jul|august|aug|september|sept|sep|oktober|okt|november|nov|dezember|dez)\b\.?(?:\s*(\d{4})(?!\d))?/gi;
+  while ((m = reMonat.exec(text))) {
+    const t = +m[1], mo = PE_MONATE[m[2].toLowerCase()];
+    const iso = m[3] ? (peGueltigesDatum(+m[3], mo, t) ? peIsoAus(+m[3], mo, t) : null) : peMitJahr(mo, t, heute);
+    dazu(iso, m.index, m[0].length);
+  }
+  // heute / morgen / übermorgen
+  const reRel = /\b(übermorgen|uebermorgen|morgen|heute)\b/gi;
+  while ((m = reRel.exec(text))) {
+    const w = m[1].toLowerCase();
+    // "morgen früh" ok, aber "Guten Morgen" nicht
+    if (w === 'morgen' && /guten\s+$/i.test(text.slice(Math.max(0, m.index - 7), m.index))) continue;
+    dazu(pePlusTage(heute, w === 'heute' ? 0 : w === 'morgen' ? 1 : 2), m.index, m[0].length);
+  }
+  treffer.sort((a, b) => a.index - b.index);
+  // Art aus dem Text unmittelbar davor (gleiche Zeile)
+  treffer.forEach(d => {
+    const zeileStart = text.lastIndexOf('\n', d.index - 1) + 1;
+    const davor = text.slice(Math.max(zeileStart, d.index - 45), d.index).toLowerCase();
+    if (/(zahlbar|fällig|faellig|zahlungsziel|frist|spätestens|spaetestens|bis\s+zum|bis\s+am|bis)\s*(am|zum|den|:)?\s*(\w+,?\s*)?$/.test(davor)) d.art = 'frist';
+    else if (/(rechnungsdatum|belegdatum|lieferdatum|leistungsdatum|leistungszeitraum|ausgestellt|druckdatum|datum|vom|stand|gesendet|sent)\s*(am)?\s*:?\s*(\w+,?\s*)?$/.test(davor)) d.art = 'beleg';
+    else d.art = 'termin';
+  });
+  return treffer;
+}
+
+function peFindeUhrzeit(text) {
+  const gut = (h, mi) => h >= 0 && h < 24 && mi >= 0 && mi < 60;
+  const fmt = (h, mi) => `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
+  let m;
+  // von 15 bis 18 Uhr · 15–18 Uhr · 15:00 - 18:00 Uhr
+  m = text.match(/(?<![\d.,:])(\d{1,2})(?:[:.](\d{2}))?\s*(?:uhr\s*)?(?:-|–|bis)\s*(\d{1,2})(?:[:.](\d{2}))?\s*uhr\b/i);
+  if (m && gut(+m[1], +(m[2] || 0))) return fmt(+m[1], +(m[2] || 0));
+  // 17 Uhr · 17.30 Uhr · 17:30 Uhr
+  m = text.match(/(?<![\d.,:])(\d{1,2})(?:[:.](\d{2}))?\s*uhr\b/i);
+  if (m && gut(+m[1], +(m[2] || 0))) return fmt(+m[1], +(m[2] || 0));
+  // 17:30 (Doppelpunkt ohne "Uhr")
+  m = text.match(/(?<![\d.,:])(\d{1,2}):(\d{2})(?![\d:])/);
+  if (m && gut(+m[1], +m[2])) return fmt(+m[1], +m[2]);
+  return '';
+}
+
+function peFindeBetrag(text) {
+  const zahl = (ganz, cent) => Math.round((Number(String(ganz).replace(/\./g, '')) + Number(cent) / 100) * 100) / 100;
+  const kandidaten = [];
+  text.split('\n').forEach(zeile => {
+    const re = /(?:(EUR|€)\s*)?(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?![\d])\s*(EUR|€|Euro)?/gi;
+    let m;
+    const schluessel = /(gesamtbetrag|rechnungsbetrag|zu\s+zahlen|zahlbetrag|endbetrag|gesamtsumme|offener\s+betrag|betrag|summe|total)/i.exec(zeile);
+    while ((m = re.exec(zeile))) {
+      const waehrung = !!(m[1] || m[4]);
+      if (!waehrung && !schluessel) continue;
+      const wert = zahl(m[2], m[3]);
+      // Gewicht: starke Schlüsselwörter > schwache > nur Währung; Schlüsselwort VOR dem Betrag
+      let gewicht = 0;
+      if (schluessel && schluessel.index < m.index + 1) gewicht = /betrag$|summe$|total/i.test(schluessel[1]) && !/gesamt|rechnungs|zahl|end|offen/i.test(schluessel[1]) ? 2 : 3;
+      kandidaten.push({ wert, gewicht });
+    }
+  });
+  // Punkt als Dezimaltrenner nur mit Währung: "84.20 €"
+  const rePunkt = /(?<![\d.,])(\d+)\.(\d{2})\s*(EUR|€)/gi;
+  let m;
+  while ((m = rePunkt.exec(text))) kandidaten.push({ wert: zahl(m[1], m[2]), gewicht: 0 });
+  if (!kandidaten.length) return '';
+  kandidaten.sort((a, b) => b.gewicht - a.gewicht || b.wert - a.wert);
+  return kandidaten[0].wert;
+}
+
+function peIbanGueltig(iban) {
+  const s = iban.slice(4) + iban.slice(0, 4);
+  const ziffern = s.replace(/[A-Z]/g, c => String(c.charCodeAt(0) - 55));
+  let rest = 0;
+  for (const c of ziffern) rest = (rest * 10 + Number(c)) % 97;
+  return rest === 1;
+}
+function peFindeIban(text) {
+  const re = /\b([A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,3})?)\b/g;
+  let m;
+  while ((m = re.exec(text.toUpperCase()))) {
+    // Länge je Land unterschiedlich: von lang nach kurz probieren
+    const k = peKompakt(m[1]);
+    for (let len = Math.min(k.length, 34); len >= 15; len--) {
+      if (peIbanGueltig(k.slice(0, len))) return k.slice(0, len);
+    }
+  }
+  return '';
+}
+function peFindeNummer(text, re) {
+  const m = text.match(re);
+  return m ? m[1].replace(/[.,;:]+$/, '') : '';
+}
+
+// Absender: "Von: Name <mail>" → Name + Domain; sonst Briefkopf in den ersten Zeilen
+function peFindeAbsender(text) {
+  const zeilen = text.split('\n').map(z => z.trim()).filter(Boolean);
+  const vonZeile = zeilen.find(z => /^(von|from|absender)\s*:/i.test(z));
+  const mailIn = (s) => (s.match(/[\w.+-]+@([\w-]+(?:\.[\w-]+)+)/) || [])[0] || '';
+  const mail = mailIn(vonZeile || '') || mailIn(text);
+  const domain = mail ? mail.split('@')[1].toLowerCase() : '';
+  const freemail = PE_FREIMAIL.includes(domain);
+  let name = '';
+  if (vonZeile) {
+    name = vonZeile.replace(/^(von|from|absender)\s*:\s*/i, '').replace(/<[^>]*>/g, '').replace(/[\w.+-]+@[\w.-]+/g, '').replace(/["']/g, '').trim();
+  }
+  if (!name) {
+    const kopf = zeilen.slice(0, 4).find(z => z.length <= 60 && /(gmbh|\bag\b|e\.\s?v\.|\bkg\b|mbh|stadtwerke|kita|kindergarten|schule|verein|praxis|versicherung|bank|sparkasse|amt\b|stadt\s|gemeinde|klinik|zentrum)/i.test(z));
+    if (kopf) name = kopf;
+  }
+  if (!name && domain && !freemail) {
+    const teil = domain.split('.').slice(-2, -1)[0] || '';
+    name = teil.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  }
+  // Merkmal für die Wiedererkennung: Domain, bei Freemail die ganze Adresse
+  return { name: name.slice(0, 60), domain: freemail ? '' : domain, mail: mail.toLowerCase(), merkmal: freemail ? mail.toLowerCase() : domain };
+}
+
+function peFindeBetreff(text) {
+  const m = text.match(/^\s*(?:betreff|betr\.|subject|re|aw|fwd?|wg)\s*:\s*(.+)$/im);
+  return m ? m[1].replace(/^((re|aw|fwd?|wg)\s*:\s*)+/i, '').trim() : '';
+}
+
+// Titelvorschlag: Betreff, sonst erste "inhaltliche" Zeile (keine Kopfzeilen)
+function peFindeTitel(text) {
+  const betreff = peFindeBetreff(text);
+  if (betreff) return betreff.slice(0, 120);
+  const zeile = text.split('\n').map(z => z.trim())
+    .find(z => z && !/^(von|from|an|to|datum|date|gesendet|sent|cc|absender)\s*:/i.test(z)) || '';
+  return zeile.slice(0, 120);
+}
+
+// Gesamtergebnis des Parsers
+function peParse(text, heute) {
+  const t = String(text || '');
+  const daten = peFindeDaten(t, heute);
+  const frist = daten.find(d => d.art === 'frist');
+  const termin = daten.find(d => d.art === 'termin');
+  const rechnungsnr = peFindeNummer(t, /(?:rechnungs?\s?-?\s?(?:nr|nummer)|re\.?\s?-?\s?nr|rechnung\s+nr)\.?\s*[:#]?\s*([A-Z0-9][A-Z0-9\-\/]{2,})/i);
+  const kundennr = peFindeNummer(t, /(?:kunden\s?-?\s?(?:nr|nummer)|kd\.?\s?-?\s?nr|kundennr)\.?\s*[:#]?\s*([A-Z0-9][A-Z0-9\-\/]{2,})/i);
+  const vzweck = peFindeNummer(t, /verwendungszweck\s*:?\s*([^\n]{3,140})/i);
+  return {
+    datum: termin?.iso || '',
+    frist: frist?.iso || '',
+    alleDaten: daten,
+    uhrzeit: peFindeUhrzeit(t),
+    betrag: peFindeBetrag(t),
+    iban: peFindeIban(t),
+    rechnungsnr, kundennr,
+    verwendungszweck: vzweck || [rechnungsnr && `Rechnung ${rechnungsnr}`, kundennr && `Kunde ${kundennr}`].filter(Boolean).join(' · '),
+    absender: peFindeAbsender(t),
+    titel: peFindeTitel(t),
+  };
+}
+
+/* ===== SEKTION: Erkennung – Vorschlag & Lernen ===== */
+// Typvorschlag (Reihenfolge laut Konzept):
+//   1. gelernte/gepflegte Vorgabe zum Partner (bzw. zu IBAN/Domain)
+//   2. Partner.StandardTyp
+//   3. Stichwort-Vorgaben (Tab „Vorgaben“, MerkmalTyp = Stichwort)
+//   4. Rückfall: Termin, wenn eine Uhrzeit erkannt wurde, sonst Info
+// Person: Vorgabe → Partner.StandardPersonID → Name/@Kürzel im Text.
+// Lernen: Weichen Typ oder Person beim Bestätigen vom Vorschlag für diesen
+// Partner ab, entsteht/ändert sich eine Vorgabe „Partner“ (Herkunft Gelernt).
+
+// Begriff im normalisierten Text? Ganze Wörter für kurze Begriffe,
+// Wortteile ab 4 Zeichen (Komposita: „Laternenfest“ enthält „fest“).
+function peEnthaelt(normText, begriff, { teilwort = true } = {}) {
+  const b = peNorm(begriff);
+  if (!b || b.length < 2) return -1;
+  const i = ` ${normText} `.indexOf(` ${b} `);
+  if (i >= 0) return i;
+  if (teilwort && b.length >= 4) return normText.indexOf(b);
+  return -1;
+}
+
+function peAktiveVorgaben(merkmalTyp) {
+  return sdAktive('vorgaben').filter(v => normZelle(v.MerkmalTyp) === merkmalTyp);
+}
+
+// Partner im Text: Name, Suchbegriffe (Namensvarianten, Domain, Mail, IBAN-/Kundennummern-Fragment)
+function peErkennePartner(text, p) {
+  const norm = peNorm(text), kompakt = peKompakt(text), klein = text.toLowerCase();
+  let best = null;
+  const merke = (partnerId, laenge, grund) => { if (!best || laenge > best.laenge) best = { id: partnerId, laenge, grund }; };
+  sdAktive('partner').forEach(pa => {
+    const id = normZelle(pa.ID);
+    const name = normZelle(pa.Name);
+    if (name.length >= 3 && peEnthaelt(norm, name, { teilwort: false }) >= 0) merke(id, peNorm(name).length + 100, 'Name');
+    normZelle(pa.Suchbegriffe).split(/[,;\n]/).map(s => s.trim()).filter(s => s.length >= 3).forEach(s => {
+      if (s.includes('@') || /\.[a-z]{2,}$/i.test(s)) { if (klein.includes(s.toLowerCase())) merke(id, s.length + 50, 'Suchbegriff'); return; }
+      const k = peKompakt(s);
+      if (/\d/.test(s) && k.length >= 5) { if (kompakt.includes(k)) merke(id, k.length + 50, 'Suchbegriff'); return; }
+      if (peEnthaelt(norm, s, { teilwort: false }) >= 0) merke(id, peNorm(s).length + 50, 'Suchbegriff');
+    });
+  });
+  // Vorgaben IBAN / Domain mit Ziel-Partner
+  peAktiveVorgaben('IBAN').forEach(v => { if (normZelle(v.ZielPartnerID) && p.iban && peKompakt(v.Merkmal) === p.iban) merke(normZelle(v.ZielPartnerID), 40, 'IBAN'); });
+  peAktiveVorgaben('Domain').forEach(v => { const m = normZelle(v.Merkmal).toLowerCase(); if (normZelle(v.ZielPartnerID) && m && klein.includes(m)) merke(normZelle(v.ZielPartnerID), 30, 'Domain'); });
+  return best && pePartnerInfo(best.id)?.aktiv ? best : null;
+}
+
+// Vorgabe „Partner“ zu einem Partner (über ZielPartnerID, sonst über den Namen im Merkmal)
+function peVorgabeFuerPartner(partnerId) {
+  if (!partnerId) return null;
+  const name = peNorm(pePartnerInfo(partnerId)?.name || '');
+  const alle = peAktiveVorgaben('Partner');
+  return alle.find(v => normZelle(v.ZielPartnerID) === partnerId) || alle.find(v => !normZelle(v.ZielPartnerID) && peNorm(v.Merkmal) === name) || null;
+}
+// IBAN-/Domain-Vorgaben mit Zieltyp (ohne Partnerbezug)
+function peVorgabeMerkmal(text, p) {
+  const klein = text.toLowerCase();
+  return peAktiveVorgaben('IBAN').find(v => p.iban && peKompakt(v.Merkmal) === p.iban && (normZelle(v.ZielTyp) || normZelle(v.ZielPersonID)))
+    || peAktiveVorgaben('Domain').find(v => normZelle(v.Merkmal) && klein.includes(normZelle(v.Merkmal).toLowerCase()) && (normZelle(v.ZielTyp) || normZelle(v.ZielPersonID)))
+    || null;
+}
+
+function pePersonImText(text) {
+  const norm = peNorm(text);
+  let best = null;
+  sdAktive('personen').forEach(p => {
+    const name = normZelle(p.Name), k = normZelle(p['Kürzel']);
+    let i = name.length >= 2 ? peEnthaelt(norm, name, { teilwort: false }) : -1;
+    if (i < 0 && k) { const m = text.match(new RegExp(`(^|\\s)@${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[\\s.,;:!?])`, 'i')); if (m) i = m.index; }
+    if (i >= 0 && (!best || i < best.i)) best = { id: normZelle(p.ID), i };
+  });
+  return best?.id || '';
+}
+
+function peStichwortTyp(text, p) {
+  const norm = peNorm(text), typen = peTypen();
+  const punkte = {};
+  let erster = {};
+  peAktiveVorgaben('Stichwort').forEach(v => {
+    const typ = normZelle(v.ZielTyp);
+    if (!typ || !typen.includes(typ)) return;
+    const i = peEnthaelt(norm, v.Merkmal);
+    if (i < 0) return;
+    punkte[typ] = (punkte[typ] || 0) + 1;
+    if (!erster[typ]) erster[typ] = v;
+  });
+  // Datum + Uhrzeit sprechen für einen Termin („… am 22.12. um 8:30, Karte mitbringen“)
+  if (p?.datum && p?.uhrzeit && typen.includes('Termin')) punkte.Termin = (punkte.Termin || 0) + 1;
+  // Gleichstand: Geburtstag vor Zahlung vor Besorgung vor Termin (spezifisch vor allgemein)
+  const rang = ['Geburtstag', 'Zahlung', 'Besorgung', 'Termin'];
+  const best = Object.keys(punkte).sort((a, b) => punkte[b] - punkte[a] || ((rang.indexOf(a) + 99) % 99) - ((rang.indexOf(b) + 99) % 99))[0];
+  return best ? { typ: best, vorgabe: erster[best] || null } : null;
+}
+
+// Typ/Person für einen (bekannten) Partner – auch genutzt, wenn der Partner
+// in der Maske von Hand gewählt wird, und als Vergleich fürs Lernen.
+function peVorschlagFuerPartner(partnerId, text, p, uhrzeit) {
+  const typen = peTypen();
+  const v = peVorgabeFuerPartner(partnerId) || (!partnerId ? peVorgabeMerkmal(text, p) : null);
+  const partner = pePartnerInfo(partnerId);
+  const erg = { Typ: '', PersonID: '', quelle: {}, vorgabeId: '' };
+  if (v && typen.includes(normZelle(v.ZielTyp))) {
+    erg.Typ = normZelle(v.ZielTyp); erg.quelle.Typ = `Vorgabe ${normZelle(v.Herkunft) === 'Gelernt' ? '(gelernt)' : ''}`.trim(); erg.vorgabeId = normZelle(v.ID);
+  } else if (partner?.standardTyp && typen.includes(partner.standardTyp)) {
+    erg.Typ = partner.standardTyp; erg.quelle.Typ = 'Partner';
+  } else {
+    const s = peStichwortTyp(text, p);
+    if (s) {
+      erg.Typ = s.typ;
+      erg.quelle.Typ = s.vorgabe ? `Stichwort „${normZelle(s.vorgabe.Merkmal)}“` : 'Datum + Uhrzeit';
+      erg.vorgabeId = s.vorgabe ? normZelle(s.vorgabe.ID) : '';
+    }
+    else if (text.trim()) { erg.Typ = uhrzeit && typen.includes('Termin') ? 'Termin' : (typen.includes('Info') ? 'Info' : ''); erg.quelle.Typ = 'Rückfall'; }
+  }
+  const aktivePers = pePersonen().map(x => x.id);
+  if (v && aktivePers.includes(normZelle(v.ZielPersonID))) { erg.PersonID = normZelle(v.ZielPersonID); erg.quelle.PersonID = 'Vorgabe'; }
+  else if (partner?.standardPerson && aktivePers.includes(partner.standardPerson)) { erg.PersonID = partner.standardPerson; erg.quelle.PersonID = 'Partner'; }
+  else { const pers = pePersonImText(text); if (pers) { erg.PersonID = pers; erg.quelle.PersonID = 'im Text'; } }
+  return erg;
+}
+
+// Gesamtvorschlag für einen Text
+function peErkenne(text) {
+  const p = peParse(text, peHeute());
+  const partner = peErkennePartner(text, p);
+  const vs = peVorschlagFuerPartner(partner?.id || '', text, p, p.uhrzeit);
+  const felder = {
+    Titel: p.titel,
+    Typ: vs.Typ,
+    PersonID: vs.PersonID,
+    PartnerID: partner?.id || '',
+    Datum: vs.Typ === 'Zahlung' ? '' : p.datum,
+    Uhrzeit: vs.Typ === 'Zahlung' ? '' : p.uhrzeit,
+    Frist: p.frist,
+    Betrag: p.betrag,
+    Verwendungszweck: p.verwendungszweck,
+    Notiz: p.iban ? `IBAN: ${p.iban.replace(/(.{4})/g, '$1 ').trim()}` : '',
+  };
+  // Geburtstag/Termin ohne eigenes Datum, aber mit "bis"-Datum → das ist dann eher die Rückmeldefrist
+  const quelle = { ...vs.quelle };
+  if (partner) quelle.PartnerID = partner.grund;
+  return {
+    felder, quelle, vorgabeId: vs.vorgabeId, parse: p,
+    // Unbekannter Absender → Angebot „als Partner anlegen“
+    neuerAbsender: !partner && (p.absender.name || p.absender.merkmal) ? p.absender : null,
+  };
+}
+
+// ── Markierung „erkannt“ in der Maske ──
+const PE_FELD_IDS = { Typ: 'peTyp', PersonID: 'pePerson', PartnerID: 'pePartner', Titel: 'peTitel', Datum: 'peDatum', Uhrzeit: 'peUhrzeit',
+  Frist: 'peFrist', Betrag: 'peBetrag', Verwendungszweck: 'peVerwendung', Notiz: 'peNotiz' };
+function peSetzeErkannt(feld, quelle) {
+  const id = PE_FELD_IDS[feld];
+  const label = document.querySelector(`label[for="${id}"]`);
+  if (!label) return;
+  label.querySelector('.pe-erkannt')?.remove();
+  if (quelle === null) return;
+  const s = document.createElement('span');
+  s.className = 'pe-erkannt';
+  s.textContent = 'erkannt';
+  s.title = quelle ? `Erkannt: ${quelle}` : 'Von der App erkannt – bitte prüfen';
+  label.appendChild(s);
+}
+function peIstErkannt(feld) { return !!document.querySelector(`label[for="${PE_FELD_IDS[feld]}"] .pe-erkannt`); }
+function peMarkiereErkannt(erkennung, gesetzt) {
+  Object.keys(PE_FELD_IDS).forEach(f => peSetzeErkannt(f, null));
+  gesetzt.forEach(f => peSetzeErkannt(f, erkennung.quelle[f] || ''));
+}
+// Hand-Änderung entfernt die Markierung
+function peSetupErkanntMarker() {
+  Object.entries(PE_FELD_IDS).forEach(([feld, id]) => {
+    const el = document.getElementById(id);
+    const weg = () => { if (!el._peAutomatisch) peSetzeErkannt(feld, null); };
+    el.addEventListener('input', weg);
+    el.addEventListener('change', weg);
+  });
+}
+function peSetzeFeldAutomatisch(feld, wert) {
+  const el = document.getElementById(PE_FELD_IDS[feld]);
+  el._peAutomatisch = true;
+  el.value = wert;
+  el._peAutomatisch = false;
+}
+
+// Hinweis „Als neuen Partner anlegen?“
+function peRenderAbsenderHinweis(absender) {
+  const el = document.getElementById('peAbsenderHinweis');
+  if (!absender || document.getElementById('pePartner').value || !sdSheetId()) { el.innerHTML = ''; el.hidden = true; return; }
+  const name = absender.name || absender.merkmal;
+  el.hidden = false;
+  el.innerHTML = `Unbekannter Absender: <b>${escHtml(name)}</b><button type="button" id="peAbsenderAnlegen">Als Partner anlegen</button>`;
+  document.getElementById('peAbsenderAnlegen').onclick = () => {
+    peNeuerPartner({ name, suchbegriffe: [absender.merkmal, peMaskeErkennung?.parse?.iban].filter(Boolean) });
+    el.innerHTML = ''; el.hidden = true;
+  };
+}
+
+// ── Lernen beim Bestätigen ──
+function peLerne(final, erkennung) {
+  if (!erkennung || !sdSheetId()) return;
+  const text = final.Rohtext || '';
+  const p = erkennung.parse || peParse(text, peHeute());
+  const heute = peHeute();
+  let vorgabenGeaendert = false, partnerGeaendert = false;
+  const vorgaben = sdListe('vorgaben');
+  if (final.PartnerID && final.Typ) {
+    const erwartet = peVorschlagFuerPartner(final.PartnerID, text, p, final.Uhrzeit);
+    const abweichung = final.Typ !== erwartet.Typ || (final.PersonID || '') !== (erwartet.PersonID || '');
+    const vorhanden = vorgaben.find(v => normZelle(v.ID) === normZelle(peVorgabeFuerPartner(final.PartnerID)?.ID));
+    if (abweichung) {
+      const werte = { ZielTyp: final.Typ, ZielPersonID: final.PersonID || '', Herkunft: 'Gelernt', ZuletztBenutzt: heute };
+      if (vorhanden) {
+        Object.assign(vorhanden, werte, { ZielPartnerID: final.PartnerID, Treffer: (Number(vorhanden.Treffer) || 0) + 1 });
+      } else {
+        vorgaben.push({ ID: sdNeueId('vg_'), MerkmalTyp: 'Partner', Merkmal: pePartnerInfo(final.PartnerID)?.name || final.PartnerID,
+          ZielPartnerID: final.PartnerID, Treffer: 1, Aktiv: 'TRUE', ...werte });
+      }
+      vorgabenGeaendert = true;
+      ffLog('info', 'sd_vorgaben', `Gelernt: ${pePartnerInfo(final.PartnerID)?.name || 'Partner'} → ${final.Typ}${final.PersonID ? ' · ' + (pePersonInfo(final.PersonID)?.name || '') : ''}.`);
+    } else if (vorhanden) {
+      vorhanden.Treffer = (Number(vorhanden.Treffer) || 0) + 1; vorhanden.ZuletztBenutzt = heute; vorgabenGeaendert = true;
+    }
+  }
+  // Stichwort-Vorgabe hat den (übernommenen) Typ geliefert → Treffer zählen
+  if (!final.PartnerID && erkennung.vorgabeId && final.Typ === erkennung.felder.Typ) {
+    const v = vorgaben.find(x => normZelle(x.ID) === erkennung.vorgabeId);
+    if (v) { v.Treffer = (Number(v.Treffer) || 0) + 1; v.ZuletztBenutzt = heute; vorgabenGeaendert = true; }
+  }
+  // Partner von Hand gewählt → Absender-Mail/Domain und IBAN als Suchbegriffe merken
+  if (final.PartnerID && final.PartnerID !== erkennung.felder.PartnerID) {
+    const liste = sdListe('partner');
+    const pa = liste.find(x => normZelle(x.ID) === final.PartnerID);
+    if (pa) {
+      const begriffe = normZelle(pa.Suchbegriffe).split(/[,;]/).map(s => s.trim()).filter(Boolean);
+      const neu = [p.absender?.merkmal, p.iban].filter(Boolean)
+        .filter(b => !begriffe.some(x => peKompakt(x) === peKompakt(b)) && !sdAktive('partner').some(o => normZelle(o.ID) !== final.PartnerID && normZelle(o.Suchbegriffe).toLowerCase().includes(b.toLowerCase())));
+      if (neu.length) { pa.Suchbegriffe = [...begriffe, ...neu].join(', '); LS.set(sdKey('partner'), liste); partnerGeaendert = true; }
+    }
+  }
+  if (vorgabenGeaendert) { LS.set(sdKey('vorgaben'), vorgaben); meldeAenderung('sd_vorgaben'); }
+  if (partnerGeaendert) meldeAenderung('sd_partner');
+}
+
 /* ===== SEKTION: Erfassen & Bestätigungsmaske ===== */
 let peMaskeId = null;     // null = neue Erfassung
 let peMaskeEntwurf = null; // Felder einer neuen Erfassung
+let peMaskeErkennung = null; // Vorschlag der Erkennung (zum Lernen beim Bestätigen)
 
 function peNeuAusText() {
   const text = document.getElementById('peNeuText').value.trim();
   if (!text) { showToast('Bitte zuerst Text eingeben.'); return; }
-  const ersteZeile = text.split(/\n/).map(z => z.trim()).find(Boolean) || '';
-  peMaskeEntwurf = {
-    Quelle: 'Text',
-    Titel: ersteZeile.slice(0, 120),
-    Rohtext: text.slice(0, PE_ROHTEXT_MAX),
-  };
+  const roh = text.slice(0, PE_ROHTEXT_MAX);
+  const erkennung = peErkenne(roh);
+  peMaskeEntwurf = { Quelle: 'Text', Rohtext: roh, ...erkennung.felder };
+  peMaskeErkennung = erkennung;
   peOeffneMaske(null);
+}
+
+// Wert für ein Maskenfeld (Betrag deutsch formatiert)
+function peFeldText(feld, wert) {
+  if (feld === 'Betrag') return wert === '' || wert == null ? '' : Number(wert).toFixed(2).replace('.', ',');
+  return wert ?? '';
+}
+// Erkennung in die Maske: bei neuer Erfassung sind die Felder schon gefüllt,
+// bei unbearbeiteten Einträgen werden nur leere Felder ergänzt.
+function peWendeErkennungAn(e, nurLeere) {
+  const erk = peMaskeErkennung;
+  if (!erk) { peMarkiereErkannt({ quelle: {} }, []); peRenderAbsenderHinweis(null); return; }
+  const gesetzt = [];
+  Object.entries(erk.felder).forEach(([feld, wert]) => {
+    if (feld === 'Titel' || wert === '' || wert == null) return;
+    const el = document.getElementById(PE_FELD_IDS[feld]);
+    if (nurLeere) {
+      if (normZelle(e[feld]) !== '') return;
+      if (el.tagName === 'SELECT' && ![...el.options].some(o => o.value === wert)) return;
+      peSetzeFeldAutomatisch(feld, peFeldText(feld, wert));
+    } else if (el.value !== String(peFeldText(feld, wert))) return;
+    gesetzt.push(feld);
+  });
+  peMarkiereErkannt(erk, gesetzt);
+  peRenderAbsenderHinweis(erk.neuerAbsender);
+  peRenderKalenderWahl(null);
 }
 
 function peFuelleMaske(e) {
@@ -1687,6 +2185,8 @@ function peOeffneMaske(id) {
     : `Eingang ${e.EingangAm ? datumZuSheet(e.EingangAm) : '–'}${e.ErfasstVon && pePersonInfo(e.ErfasstVon) ? ' · erfasst von ' + pePersonInfo(e.ErfasstVon).name : ''} · Status: ${e.Status || '–'}${e.ErledigtAm ? ' am ' + datumZuSheet(e.ErledigtAm) : ''}`;
 
   peRenderAktionInfo(neu ? null : e);
+  if (!neu) peMaskeErkennung = e.Status === 'Neu' && normZelle(e.Rohtext) ? peErkenne(e.Rohtext) : null;
+  peWendeErkennungAn(e, !neu);
 
   // Statuswechsel (nur bei vorhandenen Einträgen)
   const sk = document.getElementById('peStatusKnoepfe');
@@ -1728,6 +2228,7 @@ function peOeffneMaske(id) {
 function peSchliesseMaske() {
   document.getElementById('peMaske').classList.remove('open');
   peMaskeId = null;
+  peMaskeErkennung = null;
 }
 
 // Status nach dem Bestätigen: Info wird direkt abgelegt, alles andere ist zugeordnet
@@ -1756,6 +2257,7 @@ function peSpeichereNeu(status) {
   };
   peSpeichereListe([...peListe(), eintrag]);
   meldeAenderung('pe_eingang');
+  if (!status) peLerne(eintrag, peMaskeErkennung);
   peSchliesseMaske();
   peMaskeEntwurf = null;
   document.getElementById('peNeuText').value = '';
@@ -1787,6 +2289,7 @@ async function peSpeichereVorhanden(id) {
     loeschen = confirm(`Der Typ ist jetzt „${felder.Typ || '–'}“.\n\nBisherigen Termin/Aufgabe in Google löschen und passend neu anlegen?`);
   }
   peAendere(id, { ...felder, ...(bestaetigen ? { Status: peStatusNachBestaetigung(felder.Typ) } : {}) });
+  if (bestaetigen) peLerne({ ...alt, ...felder }, peMaskeErkennung);
   peSchliesseMaske();
   showToast('Gespeichert ✓');
   if (loeschen) await peAktionLoeschen(id);
@@ -1817,9 +2320,9 @@ async function peSetzeStatus(id, status) {
 }
 
 // Partner schnell anlegen (landet in den Stammdaten)
-function peNeuerPartner() {
+function peNeuerPartner({ name: vorschlag = '', suchbegriffe = [] } = {}) {
   if (!sdSheetId()) { showToast('Erst die Stammdaten einrichten (FamilyManager → Familie).', 5000); return; }
-  const name = (prompt('Name des neuen Partners (Absender, Institution, Kontakt):') || '').trim();
+  const name = (prompt('Name des neuen Partners (Absender, Institution, Kontakt):', vorschlag) || '').trim();
   if (!name) return;
   const liste = sdListe('partner');
   const vorhanden = liste.find(p => normZelle(p.Name).toLowerCase() === name.toLowerCase());
@@ -1830,23 +2333,31 @@ function peNeuerPartner() {
   } else {
     id = sdNeueId('pa_');
     const typ = document.getElementById('peTyp').value;
-    liste.push({ ID: id, Name: name, Typ: 'Sonstiges', Suchbegriffe: '', StandardTyp: typ, StandardPersonID: document.getElementById('pePerson').value,
+    liste.push({ ID: id, Name: name, Typ: 'Sonstiges', Suchbegriffe: suchbegriffe.filter(Boolean).join(', '), StandardTyp: typ, StandardPersonID: document.getElementById('pePerson').value,
       StandardKalenderID: '', Aktiv: 'TRUE' });
     LS.set(sdKey('partner'), liste);
     meldeAenderung('sd_partner');
     showToast(`Partner „${name}“ angelegt ✓`);
   }
   document.getElementById('pePartner').innerHTML = peOptionen(pePartner(), id, '– kein Partner –');
+  peRenderAbsenderHinweis(null);
 }
 
-// Partner gewählt → Standardwerte übernehmen, wenn die Felder noch leer sind
+// Partner gewählt → Vorschlag für diesen Partner (Vorgabe, Standardtyp, -person).
+// Überschreibt nur leere Felder oder solche, die noch als „erkannt“ markiert sind.
 function peBeiPartnerWahl() {
-  const p = pePartnerInfo(document.getElementById('pePartner').value);
-  if (!p) return;
-  const typSel = document.getElementById('peTyp');
-  if (!typSel.value && p.standardTyp && [...typSel.options].some(o => o.value === p.standardTyp)) typSel.value = p.standardTyp;
-  const personSel = document.getElementById('pePerson');
-  if (!personSel.value && p.standardPerson && [...personSel.options].some(o => o.value === p.standardPerson)) personSel.value = p.standardPerson;
+  const pid = document.getElementById('pePartner').value;
+  if (pid) peRenderAbsenderHinweis(null);
+  if (!pid) return;
+  const text = document.getElementById('peRohtext').value;
+  const vs = peVorschlagFuerPartner(pid, text, peMaskeErkennung?.parse || peParse(text, peHeute()), document.getElementById('peUhrzeit').value);
+  [['Typ', vs.Typ], ['PersonID', vs.PersonID]].forEach(([feld, wert]) => {
+    const el = document.getElementById(PE_FELD_IDS[feld]);
+    if (!wert || ![...el.options].some(o => o.value === wert)) return;
+    if (el.value && !peIstErkannt(feld)) return;
+    peSetzeFeldAutomatisch(feld, wert);
+    peSetzeErkannt(feld, vs.quelle[feld] || 'Partner');
+  });
 }
 
 /* ===== SEKTION: Aktionen (Google Kalender & Tasks) ===== */
@@ -2442,7 +2953,8 @@ function peSetup() {
   document.getElementById('peFab').onclick = () => peZeigeAnsicht('neu');
   document.getElementById('peNeuWeiter').onclick = peNeuAusText;
   document.getElementById('peNeuLeer').onclick = () => { document.getElementById('peNeuText').value = ''; };
-  document.getElementById('pePartnerNeu').onclick = peNeuerPartner;
+  document.getElementById('pePartnerNeu').onclick = () => peNeuerPartner();
+  peSetupErkanntMarker();
   document.getElementById('pePartner').onchange = () => { peBeiPartnerWahl(); peRenderKalenderWahl(null); };
   document.getElementById('peTyp').onchange = () => peRenderKalenderWahl(null);
   document.getElementById('pePerson').onchange = () => peRenderKalenderWahl(null);
