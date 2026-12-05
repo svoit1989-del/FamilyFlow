@@ -1,5 +1,13 @@
 # Changelog FamilyFlow
 
+## 1.8.0 – Posteingang: Foto/Screenshot + Texterkennung (P4)
+- Neu-Reiter: „Foto aufnehmen“ (Kamera) und „Bild wählen“ (Galerie/Screenshot).
+- Bild wird auf dem Gerät vorbereitet (max. 2.000 px, Ausrichtung, Graustufen, Kontrast) und mit Tesseract (Deutsch) gelesen; Fortschritt sichtbar, „Drehen“ in 90°-Schritten.
+- Erkannter Text läuft durch die Erkennung aus P3 in die Bestätigungsmaske; Quelle Foto/Screenshot, Rohtext editierbar, „Erkennung wiederholen“ ergänzt nur leere bzw. „erkannt“-Felder.
+- Texterkennung wird beim ersten Foto einmalig geladen (ca. 5 MB) und danach vom Service Worker offline bereitgehalten (eigener Speicher, bleibt bei Updates erhalten).
+- Bild nur im Arbeitsspeicher, keine Ablage (folgt mit P5).
+- Service Worker v4.
+
 ## 1.7.0 – 05.12.2026 · Phase P3: Erkennung (Regeln + Lernen)
 - Beim Erfassen per Text füllt der Posteingang die Maske vor: Datum (24.12.2026, 24.12.26, 24.12., „3. Juli“, mit Wochentag, heute/morgen/übermorgen; ohne Jahr → nächstes Vorkommen), Uhrzeit (17 Uhr, 17:30, 17.30 Uhr, „von 15 bis 18 Uhr“), Frist („zahlbar bis“, „fällig am“, „bis zum“, „spätestens“), Betrag („Gesamtbetrag/zu zahlen“ bevorzugt, sonst der größte), IBAN (mit Prüfsumme), Rechnungs-/Kundennummer → Verwendungszweck, Betreff → Titel. Rechnungsdatum u. Ä. wird nicht als Termin genommen.
 - Partner über Name und Suchbegriffe (Groß-/Kleinschreibung und Umlaute egal; Domain, Mailadresse, IBAN, Nummern), Person über Name oder `@Kürzel`.

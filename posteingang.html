@@ -162,6 +162,12 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
   background: rgba(74,124,89,0.14); color: var(--green); font-size: 0.64rem; font-weight: 800; letter-spacing: 0.02em;
 }
 #peAbsenderHinweis[hidden] { display: none; }
+#peBildBox[hidden] { display: none; }
+.pe-bild-vorschau img { display: block; max-width: 100%; max-height: 220px; margin: 0 auto 8px; border-radius: var(--radius-sm); }
+.pe-balken { height: 6px; background: var(--cream); border-radius: 99px; overflow: hidden; margin: 6px 0 10px; }
+.pe-balken[hidden] { display: none; }
+.pe-balken > div { height: 100%; width: 0; background: var(--green); transition: width 0.2s; }
+.pe-datei-input { display: none; }
 
 /* ===== SEKTION: Liste ===== */
 .filter-chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; }
@@ -264,6 +270,26 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
     <!-- NEU -->
     <section class="view" id="view-neu">
       <div class="card">
+        <div class="card-label">Neu erfassen · Foto oder Screenshot</div>
+        <p class="pe-text muted">Brief, Rechnung oder Zettel fotografieren oder einen Screenshot wählen. Der Text wird auf dem Gerät erkannt.</p>
+        <div class="pe-knopfzeile">
+          <button type="button" class="connect-btn" id="peFotoBtn">📷 Foto aufnehmen</button>
+          <button type="button" class="connect-btn secondary" id="peGalerieBtn">🖼 Bild wählen</button>
+        </div>
+        <input class="pe-datei-input" type="file" id="peFotoInput" accept="image/*" capture="environment" />
+        <input class="pe-datei-input" type="file" id="peBildInput" accept="image/*" />
+        <div id="peBildBox" hidden>
+          <div class="pe-bild-vorschau" id="peBildVorschau"></div>
+          <p class="pe-text muted" id="peBildStatus" aria-live="polite"></p>
+          <div class="pe-balken" id="peBildBalken" hidden><div></div></div>
+          <div class="pe-knopfzeile">
+            <button type="button" class="connect-btn" id="peBildErkennen">Text erkennen ›</button>
+            <button type="button" class="connect-btn secondary" id="peBildDrehen">↻ Drehen</button>
+            <button type="button" class="connect-btn secondary" id="peBildWeg">Verwerfen</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
         <div class="card-label">Neu erfassen · Text</div>
         <p class="pe-text muted">Text eintippen oder einfügen (z. B. aus einer E-Mail oder einem Elternbrief). Im nächsten Schritt ordnest du alles zu.</p>
         <textarea class="modal-input" id="peNeuText" rows="6" placeholder="z. B. Kita Laternenfest 11.11. 17 Uhr"></textarea>
@@ -272,7 +298,8 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
           <button type="button" class="connect-btn secondary" id="peNeuLeer">Leeren</button>
         </div>
       </div>
-      <p class="pe-text muted">Die App schlägt Typ, Datum, Uhrzeit, Frist, Betrag, Partner und Person vor (markiert mit „erkannt“). Korrigierst du Typ oder Person, merkt sie sich das für diesen Partner. Foto und Screenshot folgen in einer späteren Version.</p>
+      <p class="pe-text muted">Die App schlägt Typ, Datum, Uhrzeit, Frist, Betrag, Partner und Person vor (markiert mit „erkannt“). Korrigierst du Typ oder Person, merkt sie sich das für diesen Partner.</p>
+      <p class="pe-text muted">Texterkennung: Beim ersten Foto wird sie einmalig geladen (ca. 5 MB), danach geht sie auch offline. Gedruckter Text klappt gut; Handschrift und schräge Fotos werden schlechter erkannt – dann gerade und hell fotografieren oder „Drehen“ nutzen. Das Bild selbst wird (noch) nicht gespeichert, nur der Text.</p>
     </section>
 
     <!-- ARCHIV -->
@@ -358,6 +385,7 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
       <details class="pe-roh" id="peRohDetails">
         <summary>Erfasster Text</summary>
         <textarea class="modal-input" id="peRohtext" rows="5"></textarea>
+        <div class="pe-knopfzeile"><button type="button" class="connect-btn secondary" id="peRohNeu">Erkennung wiederholen</button></div>
       </details>
       <div class="modal-actions" id="peMaskeAktionen"></div>
     </div>
@@ -1331,7 +1359,7 @@ function sdKuerzel(name, alleNamen) {
   <script>
 /* ===== SEKTION: Grundlagen (Posteingang) ===== */
 ffApp.name = 'Posteingang';
-ffApp.version = '1.7.0';
+ffApp.version = '1.8.0';
 
 const PE_SPALTEN = ['ID', 'EingangAm', 'ErfasstVon', 'Quelle', 'Typ', 'Titel', 'PersonID', 'PartnerID', 'Datum', 'Uhrzeit',
   'Frist', 'Betrag', 'Verwendungszweck', 'Status', 'AktionTyp', 'AktionRef', 'AktionRef2', 'BelegLink', 'Rohtext', 'Notiz',
@@ -2213,7 +2241,8 @@ function peOeffneMaske(id) {
     document.getElementById('peMVerwerfen').onclick = () => {
       if (!confirm('Erfassung verwerfen? Der Text wird nicht gespeichert.')) return;
       peSchliesseMaske();
-      document.getElementById('peNeuText').value = '';
+      if (peMaskeEntwurf?.Quelle === 'Text') document.getElementById('peNeuText').value = '';
+      else peBildVerwerfen();
     };
     document.getElementById('peMSpaeter').onclick = () => peSpeichereNeu('Neu');
     document.getElementById('peMUebernehmen').onclick = () => peSpeichereNeu(null);
@@ -2259,8 +2288,9 @@ function peSpeichereNeu(status) {
   meldeAenderung('pe_eingang');
   if (!status) peLerne(eintrag, peMaskeErkennung);
   peSchliesseMaske();
+  if (eintrag.Quelle === 'Text') document.getElementById('peNeuText').value = '';
+  else peBildVerwerfen(); // P4: Bild nur im Speicher, Ablage folgt mit P5
   peMaskeEntwurf = null;
-  document.getElementById('peNeuText').value = '';
   showToast(eintrag.Status === 'Neu' ? 'Als unbearbeitet gespeichert.' : `Gespeichert: ${eintrag.Status} ✓`);
   peRenderAlles();
   peZeigeAnsicht(PE_STATUS_ARCHIV.includes(eintrag.Status) ? 'archiv' : 'eingang');
@@ -2358,6 +2388,257 @@ function peBeiPartnerWahl() {
     peSetzeFeldAutomatisch(feld, wert);
     peSetzeErkannt(feld, vs.quelle[feld] || 'Partner');
   });
+}
+
+/* ===== SEKTION: Foto/Screenshot & Texterkennung (OCR) ===== */
+// Ablauf: Bild wählen/aufnehmen → im Canvas vorbereiten (max. 2.000 px,
+// Graustufen, Kontrast) → Tesseract (Deutsch) → Parser/Erkennung aus P3 →
+// Bestätigungsmaske. Das Bild bleibt nur im Arbeitsspeicher (peBild), nie
+// in localStorage. Ohne Drive-Ablage (vor P5) wird nur der Text gespeichert.
+// Haupt- und Worker-Skript liegen unter ./vendor/tesseract (gleiche Adresse →
+// vom Service Worker erfasst). Engine und Sprachpaket kommen beim ersten Mal
+// vom CDN; der Service Worker hält sie danach offline bereit, das Sprachpaket
+// liegt zusätzlich in der IndexedDB von Tesseract.
+const PE_OCR = {
+  skript: './vendor/tesseract/tesseract.min.js',
+  worker: './vendor/tesseract/worker.min.js',
+  core: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0',
+  sprache: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/deu@1.0.0/4.0.0_best_int',
+  maxKante: 2000,
+};
+const PE_OCR_STATUS = {
+  'loading tesseract core': 'Lade Texterkennung',
+  'initializing tesseract': 'Starte Texterkennung',
+  'initialized tesseract': 'Texterkennung bereit',
+  'loading language traineddata': 'Lade deutsches Sprachpaket',
+  'loading language traineddata (from cache)': 'Lade deutsches Sprachpaket',
+  'loaded language traineddata': 'Sprachpaket geladen',
+  'initializing api': 'Bereite Erkennung vor',
+  'initialized api': 'Bereite Erkennung vor',
+  'recognizing text': 'Erkenne Text',
+};
+
+let peBild = null;        // { datei, quelle, drehung, canvas }
+let _peOcrWorker = null;  // Promise<Worker>, bleibt für weitere Bilder bestehen
+let _peOcrMelder = null;  // aktuelle Fortschrittsanzeige
+let _peOcrLaeuft = false;
+
+function peLadeSkript(src) {
+  if (window.Tesseract) return Promise.resolve();
+  return new Promise((ok, fehler) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = () => ok();
+    s.onerror = () => fehler(new Error('Texterkennung konnte nicht geladen werden (offline?)'));
+    document.head.appendChild(s);
+  });
+}
+
+function peOcrWorker() {
+  if (_peOcrWorker) return _peOcrWorker;
+  _peOcrWorker = (async () => {
+    await peLadeSkript(PE_OCR.skript);
+    return Tesseract.createWorker('deu', 1, {
+      workerPath: PE_OCR.worker,
+      workerBlobURL: false,
+      corePath: PE_OCR.core,
+      langPath: PE_OCR.sprache,
+      logger: (m) => _peOcrMelder?.(m),
+      errorHandler: (e) => ffLog('fehler', 'pe_eingang', `Texterkennung: ${e?.message || e}`),
+    });
+  })();
+  _peOcrWorker.catch(() => { _peOcrWorker = null; }); // nächster Versuch lädt neu
+  return _peOcrWorker;
+}
+
+// ── Bild vorbereiten ──
+async function peBildLaden(datei) {
+  try {
+    return await createImageBitmap(datei, { imageOrientation: 'from-image' });
+  } catch (_) {
+    // Rückfall für Browser ohne createImageBitmap-Optionen
+    return new Promise((ok, fehler) => {
+      const img = new Image();
+      img.onload = () => ok(img);
+      img.onerror = () => fehler(new Error('Bild konnte nicht gelesen werden'));
+      img.src = URL.createObjectURL(datei);
+    });
+  }
+}
+async function peBildVorbereiten(datei, drehung = 0) {
+  const bild = await peBildLaden(datei);
+  const w0 = bild.width, h0 = bild.height;
+  const faktor = Math.min(1, PE_OCR.maxKante / Math.max(w0, h0));
+  const w = Math.round(w0 * faktor), h = Math.round(h0 * faktor);
+  const quer = drehung % 180 !== 0;
+  const c = document.createElement('canvas');
+  c.width = quer ? h : w;
+  c.height = quer ? w : h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.translate(c.width / 2, c.height / 2);
+  ctx.rotate(drehung * Math.PI / 180);
+  ctx.drawImage(bild, -w / 2, -h / 2, w, h);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  bild.close?.();
+  // Graustufen + Kontrast strecken (1 %/99 %-Perzentil → 0/255)
+  const daten = ctx.getImageData(0, 0, c.width, c.height);
+  const px = daten.data;
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < px.length; i += 4) {
+    const g = (px[i] * 299 + px[i + 1] * 587 + px[i + 2] * 114) / 1000 | 0;
+    px[i] = g; hist[g]++;
+  }
+  const n = px.length / 4;
+  let lo = 0, hi = 255, summe = 0;
+  for (let g = 0; g < 256; g++) { summe += hist[g]; if (summe > n * 0.01) { lo = g; break; } }
+  summe = 0;
+  for (let g = 255; g >= 0; g--) { summe += hist[g]; if (summe > n * 0.01) { hi = g; break; } }
+  const spanne = Math.max(1, hi - lo);
+  for (let i = 0; i < px.length; i += 4) {
+    const v = Math.max(0, Math.min(255, (px[i] - lo) * 255 / spanne)) | 0;
+    px[i] = px[i + 1] = px[i + 2] = v; px[i + 3] = 255;
+  }
+  ctx.putImageData(daten, 0, 0);
+  return c;
+}
+
+// ── Anzeige im Reiter „Neu“ ──
+function peRenderBildKarte(zustand = {}) {
+  const box = document.getElementById('peBildBox');
+  if (!peBild) { box.hidden = true; return; }
+  box.hidden = false;
+  const vorschau = document.getElementById('peBildVorschau');
+  vorschau.innerHTML = '';
+  if (peBild.canvas) {
+    const img = document.createElement('img');
+    img.src = peBild.canvas.toDataURL('image/jpeg', 0.6);
+    img.alt = 'Vorschau';
+    vorschau.appendChild(img);
+  }
+  const st = document.getElementById('peBildStatus');
+  st.textContent = zustand.text || '';
+  st.className = 'pe-text' + (zustand.fehler ? ' pe-warn' : ' muted');
+  const balken = document.getElementById('peBildBalken');
+  balken.hidden = zustand.fortschritt == null;
+  balken.firstElementChild.style.width = `${Math.round((zustand.fortschritt || 0) * 100)}%`;
+  document.getElementById('peBildDrehen').disabled = _peOcrLaeuft;
+  document.getElementById('peBildErkennen').disabled = _peOcrLaeuft;
+  document.getElementById('peBildErkennen').textContent = peBild.text != null ? 'Ergebnis öffnen ›' : 'Text erkennen ›';
+}
+function peBildVerwerfen() {
+  peBild = null;
+  document.getElementById('peFotoInput').value = '';
+  document.getElementById('peBildInput').value = '';
+  peRenderBildKarte();
+}
+
+// Datei gewählt → vorbereiten und direkt erkennen
+async function peBildGewaehlt(datei, quelle) {
+  if (!datei) return;
+  if (!/^image\//.test(datei.type || 'image/')) { showToast('Bitte ein Bild wählen.'); return; }
+  // Galerie: Screenshot, wenn der Dateiname es sagt – sonst ist es ein Foto
+  const q = quelle === 'Foto' ? 'Foto' : (/screen|bildschirm/i.test(datei.name || '') ? 'Screenshot' : 'Foto');
+  peBild = { datei, quelle: q, drehung: 0, canvas: null, text: null };
+  try { await peBildNeuVorbereiten(); } catch (_) { return; } // Meldung steht in der Karte
+  await peBildErkennen();
+}
+async function peBildNeuVorbereiten() {
+  try {
+    peRenderBildKarte({ text: 'Bereite Bild vor…' });
+    peBild.canvas = await peBildVorbereiten(peBild.datei, peBild.drehung);
+    peBild.text = null;
+    peRenderBildKarte({ text: '' });
+  } catch (err) {
+    ffLog('fehler', 'pe_eingang', `Bild vorbereiten: ${err.message}`);
+    peRenderBildKarte({ text: `Bild konnte nicht gelesen werden: ${err.message}`, fehler: true });
+    throw err;
+  }
+}
+async function peBildDrehen() {
+  if (!peBild || _peOcrLaeuft) return;
+  peBild.drehung = (peBild.drehung + 90) % 360;
+  try { await peBildNeuVorbereiten(); } catch (_) { return; }
+  await peBildErkennen();
+}
+
+async function peBildErkennen() {
+  if (!peBild?.canvas || _peOcrLaeuft) return;
+  if (peBild.text != null) { peOeffneBildErgebnis(); return; }
+  _peOcrLaeuft = true;
+  const ersterStart = !_peOcrWorker;
+  _peOcrMelder = (m) => {
+    const text = PE_OCR_STATUS[m.status] || m.status;
+    peRenderBildKarte({ text: `${text}${ersterStart && /lade/i.test(text) ? ' (beim ersten Mal ca. 5 MB)' : ''}…`, fortschritt: typeof m.progress === 'number' ? m.progress : null });
+  };
+  peRenderBildKarte({ text: ersterStart ? 'Lade Texterkennung (einmalig ca. 5 MB)…' : 'Erkenne Text…', fortschritt: 0 });
+  try {
+    const worker = await peOcrWorker();
+    const { data } = await worker.recognize(peBild.canvas);
+    peBild.text = String(data.text || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    peBild.sicherheit = Math.round(data.confidence || 0);
+    _peOcrLaeuft = false;
+    if (!peBild.text) {
+      peRenderBildKarte({ text: 'Kein Text erkannt. Bild drehen oder schärfer aufnehmen.', fehler: true });
+      return;
+    }
+    peRenderBildKarte({ text: `Text erkannt (Sicherheit ${peBild.sicherheit} %).` });
+    peOeffneBildErgebnis();
+  } catch (err) {
+    _peOcrLaeuft = false;
+    const msg = err?.message || String(err);
+    ffLog('fehler', 'pe_eingang', `Texterkennung: ${msg}`);
+    peRenderBildKarte({ text: `Texterkennung fehlgeschlagen: ${msg}`, fehler: true });
+  } finally {
+    _peOcrLaeuft = false;
+    _peOcrMelder = null;
+    if (peBild) document.getElementById('peBildDrehen').disabled = document.getElementById('peBildErkennen').disabled = false;
+  }
+}
+
+// Erkannten Text wie eine Texteingabe weiterverarbeiten
+function peOeffneBildErgebnis() {
+  if (!peBild?.text) return;
+  const roh = peBild.text.slice(0, PE_ROHTEXT_MAX);
+  const erkennung = peErkenne(roh);
+  peMaskeEntwurf = { Quelle: peBild.quelle, Rohtext: roh, ...erkennung.felder };
+  peMaskeErkennung = erkennung;
+  peOeffneMaske(null);
+  document.getElementById('peRohDetails').open = true;
+  if (peBild.sicherheit < 60) showToast('Erkennung unsicher – bitte die Felder genau prüfen.', 5000);
+}
+
+// „Erneut erkennen“ in der Maske: Rohtext von Hand korrigiert → Vorschläge neu.
+// Überschreibt nur leere oder noch als „erkannt“ markierte Felder.
+function peErkenneRohtextNeu() {
+  const text = document.getElementById('peRohtext').value;
+  if (!text.trim()) return;
+  const erk = peErkenne(text);
+  peMaskeErkennung = erk;
+  const gesetzt = [];
+  Object.entries(erk.felder).forEach(([feld, wert]) => {
+    if (wert === '' || wert == null) return;
+    const el = document.getElementById(PE_FELD_IDS[feld]);
+    if (el.value && !peIstErkannt(feld)) return;
+    if (el.tagName === 'SELECT' && ![...el.options].some(o => o.value === wert)) return;
+    peSetzeFeldAutomatisch(feld, peFeldText(feld, wert));
+    if (feld !== 'Titel') gesetzt.push(feld);
+  });
+  gesetzt.forEach(f => peSetzeErkannt(f, erk.quelle[f] || ''));
+  peRenderAbsenderHinweis(erk.neuerAbsender);
+  peRenderKalenderWahl(null);
+  showToast(gesetzt.length ? `${gesetzt.length} Felder neu erkannt.` : 'Nichts Neues erkannt.');
+}
+
+function peSetupBild() {
+  const foto = document.getElementById('peFotoInput'), galerie = document.getElementById('peBildInput');
+  document.getElementById('peFotoBtn').onclick = () => foto.click();
+  document.getElementById('peGalerieBtn').onclick = () => galerie.click();
+  foto.onchange = () => peBildGewaehlt(foto.files[0], 'Foto');
+  galerie.onchange = () => peBildGewaehlt(galerie.files[0], 'Galerie');
+  document.getElementById('peBildDrehen').onclick = peBildDrehen;
+  document.getElementById('peBildErkennen').onclick = peBildErkennen;
+  document.getElementById('peBildWeg').onclick = peBildVerwerfen;
+  document.getElementById('peRohNeu').onclick = peErkenneRohtextNeu;
 }
 
 /* ===== SEKTION: Aktionen (Google Kalender & Tasks) ===== */
@@ -2955,6 +3236,7 @@ function peSetup() {
   document.getElementById('peNeuLeer').onclick = () => { document.getElementById('peNeuText').value = ''; };
   document.getElementById('pePartnerNeu').onclick = () => peNeuerPartner();
   peSetupErkanntMarker();
+  peSetupBild();
   document.getElementById('pePartner').onchange = () => { peBeiPartnerWahl(); peRenderKalenderWahl(null); };
   document.getElementById('peTyp').onchange = () => peRenderKalenderWahl(null);
   document.getElementById('pePerson').onchange = () => peRenderKalenderWahl(null);
