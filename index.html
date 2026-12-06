@@ -2291,7 +2291,7 @@ select.modal-input { background: #fff; }
 
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script>
-/* ===== FF-CORE v1.4 · SEKTION: Basis ===== */
+/* ===== FF-CORE v1.5 · SEKTION: Basis ===== */
 // ══════════════════════════════════════════════════════════════
 // FF-CORE: gemeinsamer Kern von FamilyFlow (index.html) und Posteingang
 // (posteingang.html). Dieser <script>-Block ist in BEIDEN Dateien
@@ -2311,7 +2311,7 @@ select.modal-input { background: #fff; }
 //      allesSynchronisieren()            – "Jetzt synchronisieren" (sonst alle Bereiche)
 //      nachSyncAnzeigen()                – Ansichten nach "Jetzt synchronisieren"
 //      nachStammdatenAbgleich(tab, items)– nach Abgleich eines Stammdaten-Tabs
-const FF_CORE_VERSION = '1.4';
+const FF_CORE_VERSION = '1.5';
 const ffApp = { name: 'App', version: '' };
 const ffHooks = {};
 function ffVersionText() {
@@ -2362,6 +2362,13 @@ const GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/tasks', // Vollzugriff (nicht nur readonly) -- nötig fürs Zurückschreiben beim Abhaken
   'https://www.googleapis.com/auth/spreadsheets', // Vorrat + Wartung werden über Google Sheets synchronisiert
 ].join(' ');
+// Zusätzliche Rechte, die nur bei Bedarf angefragt werden (z. B. Drive für
+// Belege im Posteingang). Wer sie nie aktiviert, muss nicht neu zustimmen.
+// ff_scope_extra merkt sich, was erteilt wurde – stille Erneuerungen fragen
+// dann dieselben Rechte an.
+function ffScopes() {
+  return [GOOGLE_SCOPES, ...LS.get('ff_scope_extra', [])].join(' ');
+}
 let googleTokenClient = null;
 let googleAccessToken = LS.get('ff_google_token', null); // { token, expiresAt }
 function isGoogleConnected() {
@@ -2386,6 +2393,10 @@ function initGoogleAuth() {
         showToast('Google-Anmeldung fehlgeschlagen.');
         return;
       }
+      // Abgelehnte Zusatzrechte nicht weiter anfragen (sonst scheitert jede stille Erneuerung)
+      const erteilt = String(resp.scope || '').split(/\s+/);
+      const extra = LS.get('ff_scope_extra', []);
+      if (resp.scope && extra.some(x => !erteilt.includes(x))) LS.set('ff_scope_extra', extra.filter(x => erteilt.includes(x)));
       googleAccessToken = {
         token: resp.access_token,
         expiresAt: Date.now() + (resp.expires_in * 1000) - 60000,
@@ -2417,7 +2428,7 @@ function stelleGoogleTokenSicher() {
     const fertig = ok => { _tokenErneuerungLaeuft = null; resolve(ok); };
     _tokenErneuerungWarter = fertig;
     try {
-      googleTokenClient.requestAccessToken({ prompt: '' });
+      googleTokenClient.requestAccessToken({ prompt: '', scope: ffScopes() });
     } catch (e) {
       _tokenErneuerungWarter = null; fertig(false); return;
     }
@@ -2436,12 +2447,19 @@ function renderConnectionsSicher() {
 // Wurde ein bestimmtes Recht erteilt? Ältere gespeicherte Anmeldungen ohne
 // Rechte-Angabe zählen als "nicht erteilt" → einmal neu verbinden.
 const FF_SCOPE_KALENDER_SCHREIBEN = 'https://www.googleapis.com/auth/calendar.events';
+// Drive nur für Dateien, die die App selbst anlegt (Belege im Posteingang)
+const FF_SCOPE_DRIVE_DATEI = 'https://www.googleapis.com/auth/drive.file';
 function ffHatScope(scope) {
   return String(googleAccessToken?.scope || LS.get('ff_google_token', null)?.scope || '').split(/\s+/).includes(scope);
 }
-function connectGoogle() {
+// zusatz: weiteres Recht (z. B. FF_SCOPE_DRIVE_DATEI) mit anfragen
+function connectGoogle(zusatz) {
   if (!googleTokenClient) { showToast('Google-Login wird noch geladen…'); return; }
-  googleTokenClient.requestAccessToken();
+  if (zusatz) {
+    const extra = LS.get('ff_scope_extra', []);
+    if (!extra.includes(zusatz)) LS.set('ff_scope_extra', [...extra, zusatz]);
+  }
+  googleTokenClient.requestAccessToken({ scope: ffScopes() });
 }
 // Datum-Helfer: TT.MM.JJJJ (Sheet-Anzeige) <-> YYYY-MM-DD (interne Nutzung,
 // gleiches Format wie überall sonst in der App).
@@ -2549,7 +2567,7 @@ async function legeSheetTabAn(spreadsheetId, titel) {
 function a1(tab, bereich = '') {
   return `'${tab.replace(/'/g, "''")}'${bereich ? '!' + bereich : ''}`;
 }
-/* ===== FF-CORE v1.4 · SEKTION: Sync-Schicht ===== */
+/* ===== FF-CORE v1.5 · SEKTION: Sync-Schicht ===== */
 // ══════════════════════════════════════════════════════════════
 // Tabellen-agnostische Zeilen-Synchronisation zwischen localStorage und
 // Google Sheets. Wird in FamilyFlow UND (später) posteingang.html identisch
@@ -3160,7 +3178,7 @@ function setupSyncPanel() {
 }
 /* ===== ENDE FF-CORE · SEKTION: Sync-Schicht ===== */
 
-/* ===== FF-CORE v1.4 · SEKTION: Stammdaten ===== */
+/* ===== FF-CORE v1.5 · SEKTION: Stammdaten ===== */
 // ══════════════════════════════════════════════════════════════
 // Zentrales Sheet "Stammdaten" für FamilyFlow und Posteingang. Jeder Tab ist
 // ein eigener Sync-Bereich (sd_<tab>) und liegt lokal unter localStorage
@@ -7116,7 +7134,7 @@ function renderConnections() {
     gStatus.textContent = 'Nicht verbunden';
     gStatus.classList.remove('connected');
     gBtn.textContent = 'Verbinden';
-    gBtn.onclick = connectGoogle;
+    gBtn.onclick = () => connectGoogle();
     kalWrap.style.display = 'none';
   }
 
@@ -7759,6 +7777,7 @@ function disconnectGoogle() {
   }
   googleAccessToken = null;
   localStorage.removeItem('ff_google_token');
+  localStorage.removeItem('ff_scope_extra'); // Widerruf gilt für alle Rechte
   renderFamilie();
 }
 
@@ -8193,7 +8212,7 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
 
 // ── FF-CORE: Anbindung von FamilyFlow ─────────────────────────
 ffApp.name = 'FamilyFlow';
-ffApp.version = '1.8.0';
+ffApp.version = '1.9.0';
 ffHooks.googleVerbunden = () => onGoogleConnected();
 ffHooks.statusGeaendert = () => { if (document.getElementById('sheetsStatus')) renderConnections(); };
 ffHooks.offeneNachreichen = () => { if (LS.get('ff_gegessen_offen', []).length) sendeGegessenWarteschlange(); };

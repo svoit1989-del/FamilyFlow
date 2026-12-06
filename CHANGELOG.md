@@ -1,5 +1,13 @@
 # Changelog FamilyFlow
 
+## 1.9.0 – Posteingang: Belege in Google Drive (P5)
+- Fotos/Screenshots werden beim Speichern als JPEG (Qualität 0,8, max. 2.000 px) in „FamilyManager/Posteingang/JJJJ“ abgelegt; Dateiname `JJJJ-MM-TT_Typ_Partner_Titel.jpg`, Link in `BelegLink`.
+- Recht `drive.file` (nur eigene Dateien der App), wird erst beim Tippen auf „Drive freigeben“ angefragt – wer die Ablage nicht nutzt, muss nicht neu zustimmen.
+- Upload-Warteschlange: Bild bis zum Upload in der IndexedDB (nie localStorage); offline oder bei Fehlern wird beim Abgleich bzw. sobald online wiederholt, ohne Doppel-Dateien. Fehler im Fehlerlog, Zeile „Belege (Drive)“ im Sync-Panel.
+- „Beleg öffnen“ in der Maske, 📎 in der Liste.
+- Einstellungen: Karte „Belege (Google Drive)“ mit Schalter (je Gerät abschaltbar), Ordner-Link und Freigabe des Ordners für ein anderes Google-Konto.
+- FF-CORE 1.5: Zusatzrechte nur bei Bedarf (`ff_scope_extra`), stille Erneuerung fragt sie mit an; abgelehnte werden nicht weiter angefragt.
+
 ## 1.8.0 – Posteingang: Foto/Screenshot + Texterkennung (P4)
 - Neu-Reiter: „Foto aufnehmen“ (Kamera) und „Bild wählen“ (Galerie/Screenshot).
 - Bild wird auf dem Gerät vorbereitet (max. 2.000 px, Ausrichtung, Graustufen, Kontrast) und mit Tesseract (Deutsch) gelesen; Fortschritt sichtbar, „Drehen“ in 90°-Schritten.

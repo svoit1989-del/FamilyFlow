@@ -163,6 +163,9 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
 }
 #peAbsenderHinweis[hidden] { display: none; }
 #peBildBox[hidden] { display: none; }
+.pe-schalter { display: flex; align-items: center; gap: 10px; font-size: 0.9rem; font-weight: 700; color: var(--forest); margin: 2px 0 10px; }
+.pe-schalter input { width: 20px; height: 20px; accent-color: var(--forest); }
+.pe-aktion-info a { color: var(--forest); font-weight: 800; }
 .pe-bild-vorschau img { display: block; max-width: 100%; max-height: 220px; margin: 0 auto 8px; border-radius: var(--radius-sm); }
 .pe-balken { height: 6px; background: var(--cream); border-radius: 99px; overflow: hidden; margin: 6px 0 10px; }
 .pe-balken[hidden] { display: none; }
@@ -299,7 +302,7 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
         </div>
       </div>
       <p class="pe-text muted">Die App schlägt Typ, Datum, Uhrzeit, Frist, Betrag, Partner und Person vor (markiert mit „erkannt“). Korrigierst du Typ oder Person, merkt sie sich das für diesen Partner.</p>
-      <p class="pe-text muted">Texterkennung: Beim ersten Foto wird sie einmalig geladen (ca. 5 MB), danach geht sie auch offline. Gedruckter Text klappt gut; Handschrift und schräge Fotos werden schlechter erkannt – dann gerade und hell fotografieren oder „Drehen“ nutzen. Das Bild selbst wird (noch) nicht gespeichert, nur der Text.</p>
+      <p class="pe-text muted">Texterkennung: Beim ersten Foto wird sie einmalig geladen (ca. 5 MB), danach geht sie auch offline. Gedruckter Text klappt gut; Handschrift und schräge Fotos werden schlechter erkannt – dann gerade und hell fotografieren oder „Drehen“ nutzen. Das Foto wird als Beleg in Google Drive abgelegt (abschaltbar unter ⚙).</p>
     </section>
 
     <!-- ARCHIV -->
@@ -324,6 +327,10 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
       <div class="card">
         <div class="card-label">Termine &amp; Aufgaben</div>
         <div id="peAktionenInhalt"></div>
+      </div>
+      <div class="card">
+        <div class="card-label">Belege (Google Drive)</div>
+        <div id="peBelegInhalt"></div>
       </div>
       <div class="card">
         <div class="card-label">Ich bin</div>
@@ -354,6 +361,7 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
       <div class="modal-hint" id="peMaskeHinweis"></div>
       <div class="pe-status-knoepfe" id="peStatusKnoepfe"></div>
       <div class="pe-aktion-info" id="peAktionInfo"></div>
+      <div class="pe-aktion-info" id="peBelegInfo"></div>
       <div class="modal-grid2">
         <div><label class="modal-label" for="peTyp">Typ</label><select class="modal-input" id="peTyp"></select></div>
         <div><label class="modal-label" for="pePerson">Person</label><select class="modal-input" id="pePerson"></select></div>
@@ -393,7 +401,7 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
 
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script>
-/* ===== FF-CORE v1.4 · SEKTION: Basis ===== */
+/* ===== FF-CORE v1.5 · SEKTION: Basis ===== */
 // ══════════════════════════════════════════════════════════════
 // FF-CORE: gemeinsamer Kern von FamilyFlow (index.html) und Posteingang
 // (posteingang.html). Dieser <script>-Block ist in BEIDEN Dateien
@@ -413,7 +421,7 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
 //      allesSynchronisieren()            – "Jetzt synchronisieren" (sonst alle Bereiche)
 //      nachSyncAnzeigen()                – Ansichten nach "Jetzt synchronisieren"
 //      nachStammdatenAbgleich(tab, items)– nach Abgleich eines Stammdaten-Tabs
-const FF_CORE_VERSION = '1.4';
+const FF_CORE_VERSION = '1.5';
 const ffApp = { name: 'App', version: '' };
 const ffHooks = {};
 function ffVersionText() {
@@ -464,6 +472,13 @@ const GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/tasks', // Vollzugriff (nicht nur readonly) -- nötig fürs Zurückschreiben beim Abhaken
   'https://www.googleapis.com/auth/spreadsheets', // Vorrat + Wartung werden über Google Sheets synchronisiert
 ].join(' ');
+// Zusätzliche Rechte, die nur bei Bedarf angefragt werden (z. B. Drive für
+// Belege im Posteingang). Wer sie nie aktiviert, muss nicht neu zustimmen.
+// ff_scope_extra merkt sich, was erteilt wurde – stille Erneuerungen fragen
+// dann dieselben Rechte an.
+function ffScopes() {
+  return [GOOGLE_SCOPES, ...LS.get('ff_scope_extra', [])].join(' ');
+}
 let googleTokenClient = null;
 let googleAccessToken = LS.get('ff_google_token', null); // { token, expiresAt }
 function isGoogleConnected() {
@@ -488,6 +503,10 @@ function initGoogleAuth() {
         showToast('Google-Anmeldung fehlgeschlagen.');
         return;
       }
+      // Abgelehnte Zusatzrechte nicht weiter anfragen (sonst scheitert jede stille Erneuerung)
+      const erteilt = String(resp.scope || '').split(/\s+/);
+      const extra = LS.get('ff_scope_extra', []);
+      if (resp.scope && extra.some(x => !erteilt.includes(x))) LS.set('ff_scope_extra', extra.filter(x => erteilt.includes(x)));
       googleAccessToken = {
         token: resp.access_token,
         expiresAt: Date.now() + (resp.expires_in * 1000) - 60000,
@@ -519,7 +538,7 @@ function stelleGoogleTokenSicher() {
     const fertig = ok => { _tokenErneuerungLaeuft = null; resolve(ok); };
     _tokenErneuerungWarter = fertig;
     try {
-      googleTokenClient.requestAccessToken({ prompt: '' });
+      googleTokenClient.requestAccessToken({ prompt: '', scope: ffScopes() });
     } catch (e) {
       _tokenErneuerungWarter = null; fertig(false); return;
     }
@@ -538,12 +557,19 @@ function renderConnectionsSicher() {
 // Wurde ein bestimmtes Recht erteilt? Ältere gespeicherte Anmeldungen ohne
 // Rechte-Angabe zählen als "nicht erteilt" → einmal neu verbinden.
 const FF_SCOPE_KALENDER_SCHREIBEN = 'https://www.googleapis.com/auth/calendar.events';
+// Drive nur für Dateien, die die App selbst anlegt (Belege im Posteingang)
+const FF_SCOPE_DRIVE_DATEI = 'https://www.googleapis.com/auth/drive.file';
 function ffHatScope(scope) {
   return String(googleAccessToken?.scope || LS.get('ff_google_token', null)?.scope || '').split(/\s+/).includes(scope);
 }
-function connectGoogle() {
+// zusatz: weiteres Recht (z. B. FF_SCOPE_DRIVE_DATEI) mit anfragen
+function connectGoogle(zusatz) {
   if (!googleTokenClient) { showToast('Google-Login wird noch geladen…'); return; }
-  googleTokenClient.requestAccessToken();
+  if (zusatz) {
+    const extra = LS.get('ff_scope_extra', []);
+    if (!extra.includes(zusatz)) LS.set('ff_scope_extra', [...extra, zusatz]);
+  }
+  googleTokenClient.requestAccessToken({ scope: ffScopes() });
 }
 // Datum-Helfer: TT.MM.JJJJ (Sheet-Anzeige) <-> YYYY-MM-DD (interne Nutzung,
 // gleiches Format wie überall sonst in der App).
@@ -651,7 +677,7 @@ async function legeSheetTabAn(spreadsheetId, titel) {
 function a1(tab, bereich = '') {
   return `'${tab.replace(/'/g, "''")}'${bereich ? '!' + bereich : ''}`;
 }
-/* ===== FF-CORE v1.4 · SEKTION: Sync-Schicht ===== */
+/* ===== FF-CORE v1.5 · SEKTION: Sync-Schicht ===== */
 // ══════════════════════════════════════════════════════════════
 // Tabellen-agnostische Zeilen-Synchronisation zwischen localStorage und
 // Google Sheets. Wird in FamilyFlow UND (später) posteingang.html identisch
@@ -1262,7 +1288,7 @@ function setupSyncPanel() {
 }
 /* ===== ENDE FF-CORE · SEKTION: Sync-Schicht ===== */
 
-/* ===== FF-CORE v1.4 · SEKTION: Stammdaten ===== */
+/* ===== FF-CORE v1.5 · SEKTION: Stammdaten ===== */
 // ══════════════════════════════════════════════════════════════
 // Zentrales Sheet "Stammdaten" für FamilyFlow und Posteingang. Jeder Tab ist
 // ein eigener Sync-Bereich (sd_<tab>) und liegt lokal unter localStorage
@@ -1359,7 +1385,7 @@ function sdKuerzel(name, alleNamen) {
   <script>
 /* ===== SEKTION: Grundlagen (Posteingang) ===== */
 ffApp.name = 'Posteingang';
-ffApp.version = '1.8.0';
+ffApp.version = '1.9.0';
 
 const PE_SPALTEN = ['ID', 'EingangAm', 'ErfasstVon', 'Quelle', 'Typ', 'Titel', 'PersonID', 'PartnerID', 'Datum', 'Uhrzeit',
   'Frist', 'Betrag', 'Verwendungszweck', 'Status', 'AktionTyp', 'AktionRef', 'AktionRef2', 'BelegLink', 'Rohtext', 'Notiz',
@@ -1545,6 +1571,7 @@ function peEintragHtml(e) {
     e.Frist && e.Datum ? `Termin ${escHtml(peDatumKurz(e.Datum))}` : '',
     !['Neu', 'Zugeordnet'].includes(e.Status) ? escHtml(e.Status) : '',
     peAktionFehlt(e) ? '<span class="pe-warn">⚠ nicht in Google</span>' : '',
+    e.BelegLink ? '📎' : peBelegeOffen()[e.ID] ? '📎⏳' : '',
   ].filter(Boolean).join(' · ');
   return `<button type="button" class="pe-eintrag" data-id="${escHtml(e.ID)}">
     <span class="pe-symbol">${PE_TYP_SYMBOL[e.Typ] || '•'}</span>
@@ -1638,7 +1665,7 @@ function peRenderSyncPunkt() {
   const el = document.getElementById('peSyncPunkt');
   if (!el) return;
   // localStorage ist mit FamilyFlow geteilt → nur eigene Bereiche zählen
-  const eigene = (o) => Object.keys(o).filter(k => o[k] && _syncBereiche[k]);
+  const eigene = (o) => Object.keys(o).filter(k => o[k] && (_syncBereiche[k] || k === 'pe_belege'));
   let klasse = '';
   if (eigene(LS.get('ff_sheets_fehler', {})).length) klasse = 'fehler';
   else if (eigene(getSyncOffen()).length || !isGoogleConnected()) klasse = 'offen';
@@ -2213,6 +2240,7 @@ function peOeffneMaske(id) {
     : `Eingang ${e.EingangAm ? datumZuSheet(e.EingangAm) : '–'}${e.ErfasstVon && pePersonInfo(e.ErfasstVon) ? ' · erfasst von ' + pePersonInfo(e.ErfasstVon).name : ''} · Status: ${e.Status || '–'}${e.ErledigtAm ? ' am ' + datumZuSheet(e.ErledigtAm) : ''}`;
 
   peRenderAktionInfo(neu ? null : e);
+  peRenderBelegInfo(neu ? null : e);
   if (!neu) peMaskeErkennung = e.Status === 'Neu' && normZelle(e.Rohtext) ? peErkenne(e.Rohtext) : null;
   peWendeErkennungAn(e, !neu);
 
@@ -2288,8 +2316,10 @@ function peSpeichereNeu(status) {
   meldeAenderung('pe_eingang');
   if (!status) peLerne(eintrag, peMaskeErkennung);
   peSchliesseMaske();
+  const bild = eintrag.Quelle !== 'Text' && peDriveAn() ? peBild : null;
   if (eintrag.Quelle === 'Text') document.getElementById('peNeuText').value = '';
-  else peBildVerwerfen(); // P4: Bild nur im Speicher, Ablage folgt mit P5
+  else peBildVerwerfen();
+  if (bild) peBelegVormerken(eintrag.ID, bild); // JPEG → IndexedDB → Drive
   peMaskeEntwurf = null;
   showToast(eintrag.Status === 'Neu' ? 'Als unbearbeitet gespeichert.' : `Gespeichert: ${eintrag.Status} ✓`);
   peRenderAlles();
@@ -2465,7 +2495,8 @@ async function peBildLaden(datei) {
     });
   }
 }
-async function peBildVorbereiten(datei, drehung = 0) {
+// Farbbild, verkleinert (max. 2.000 px) und gedreht – Basis für OCR und Beleg
+async function peBildZeichnen(datei, drehung = 0) {
   const bild = await peBildLaden(datei);
   const w0 = bild.width, h0 = bild.height;
   const faktor = Math.min(1, PE_OCR.maxKante / Math.max(w0, h0));
@@ -2480,6 +2511,11 @@ async function peBildVorbereiten(datei, drehung = 0) {
   ctx.drawImage(bild, -w / 2, -h / 2, w, h);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   bild.close?.();
+  return c;
+}
+async function peBildVorbereiten(datei, drehung = 0) {
+  const c = await peBildZeichnen(datei, drehung);
+  const ctx = c.getContext('2d', { willReadFrequently: true });
   // Graustufen + Kontrast strecken (1 %/99 %-Perzentil → 0/255)
   const daten = ctx.getImageData(0, 0, c.width, c.height);
   const px = daten.data;
@@ -3114,6 +3150,286 @@ function peRenderAktionenKarte() {
   };
 }
 
+/* ===== SEKTION: Belege in Google Drive ===== */
+// Fotos/Screenshots werden als JPEG (Qualität 0,8, max. 2.000 px) in
+// „FamilyManager/Posteingang/JJJJ“ im Drive des angemeldeten Kontos abgelegt,
+// der Link steht in BelegLink. Recht: drive.file – die App sieht nur Dateien,
+// die sie selbst angelegt hat. Deshalb hat jedes Google-Konto seinen eigenen
+// Ordner; geteilt wird der Ordner „Posteingang“ (Dateien erben die Freigabe).
+// Bis zum Upload liegt das Bild in der IndexedDB (pe_belege), nie in
+// localStorage. pe_beleg_offen merkt sich nur IDs + letzten Fehler (Anzeige).
+// Ordner-IDs je Gerät/Konto in pe_drive_ordner (wie pe_taskliste).
+const PE_DRIVE_API = 'https://www.googleapis.com/drive/v3';
+const PE_DRIVE_UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink';
+const PE_ORDNER_MIME = 'application/vnd.google-apps.folder';
+const PE_ORDNER_PFAD = ['FamilyManager', 'Posteingang'];
+const PE_JPEG_QUALITAET = 0.8;
+
+function peDriveAn() { return !LS.get('pe_drive', {}).aus; } // je Gerät abschaltbar
+function peDriveRecht() { return ffHatScope(FF_SCOPE_DRIVE_DATEI); }
+function peBelegeOffen() { return LS.get('pe_beleg_offen', {}); }
+function peBelegOffenSetzen(id, wert) {
+  const o = peBelegeOffen();
+  if (wert) o[id] = wert; else delete o[id];
+  LS.set('pe_beleg_offen', o);
+}
+
+// ── IndexedDB: Bilder bis zum Upload ──
+let _peIdb = null;
+function peIdb() {
+  if (_peIdb) return _peIdb;
+  _peIdb = new Promise((ok, fehler) => {
+    const q = indexedDB.open('pe_belege', 1);
+    q.onupgradeneeded = () => q.result.createObjectStore('bilder');
+    q.onsuccess = () => ok(q.result);
+    q.onerror = () => fehler(q.error || new Error('IndexedDB nicht verfügbar'));
+  });
+  _peIdb.catch(() => { _peIdb = null; });
+  return _peIdb;
+}
+async function peIdbAktion(modus, aktion) {
+  const db = await peIdb();
+  return new Promise((ok, fehler) => {
+    const tx = db.transaction('bilder', modus);
+    const q = aktion(tx.objectStore('bilder'));
+    tx.oncomplete = () => ok(q?.result);
+    tx.onerror = tx.onabort = () => fehler(tx.error || new Error('IndexedDB-Fehler'));
+  });
+}
+const peBelegSpeichern = (id, blob) => peIdbAktion('readwrite', s => s.put(blob, id));
+const peBelegLaden = (id) => peIdbAktion('readonly', s => s.get(id));
+const peBelegLoeschen = (id) => peIdbAktion('readwrite', s => s.delete(id));
+
+// ── Bild → JPEG (Farbe, gedreht wie in der Vorschau) ──
+async function peBildAlsJpeg(bild) {
+  const c = await peBildZeichnen(bild.datei, bild.drehung);
+  return new Promise((ok, fehler) => c.toBlob(b => (b ? ok(b) : fehler(new Error('JPEG konnte nicht erzeugt werden'))), 'image/jpeg', PE_JPEG_QUALITAET));
+}
+
+// Dateiname: JJJJ-MM-TT_{Typ}_{Partner}_{Titel}.jpg (bereinigt)
+function peBelegDateiname(e) {
+  const teil = (t, max = 40) => String(t || '').normalize('NFC')
+    .replace(/[\\/:*?"<>|#%{}~&\u0000-\u001f]+/g, ' ')
+    .replace(/[_\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max).replace(/-+$/, '');
+  const partner = e.PartnerID ? pePartnerInfo(e.PartnerID)?.name : '';
+  return [e.EingangAm || peHeute(), teil(e.Typ, 20), teil(partner), teil(e.Titel, 60)].filter(Boolean).join('_') + '.jpg';
+}
+
+// ── Drive-Aufrufe ──
+async function peDrive(methode, url, daten, { roh = null, typ = null } = {}) {
+  if (!(await stelleGoogleTokenSicher())) { const e = new Error('Nicht mit Google verbunden'); e.offline = true; throw e; }
+  let res;
+  try {
+    res = await fetch(url, {
+      method: methode,
+      headers: { Authorization: `Bearer ${googleAccessToken.token}`, ...(roh ? { 'Content-Type': typ } : daten ? { 'Content-Type': 'application/json' } : {}) },
+      body: roh || (daten ? JSON.stringify(daten) : undefined),
+    });
+  } catch (err) { const e = new Error('Keine Verbindung (' + err.message + ')'); e.offline = true; throw e; }
+  let antwort = null;
+  try { antwort = res.status === 204 ? null : await res.json(); } catch (_) { antwort = null; }
+  if (!res.ok) {
+    const detail = antwort?.error?.message || res.statusText || '';
+    let text = `${res.status} ${detail}`.trim();
+    if (res.status === 403 && /has not been used|disabled/i.test(detail)) text = 'Die Google Drive API ist im Google-Cloud-Projekt nicht aktiviert – Cloud Console → APIs & Dienste → Bibliothek → „Google Drive API“ → Aktivieren.';
+    else if (res.status === 403 && /scope|insufficient/i.test(detail)) text = 'Drive-Recht fehlt – unter ⚙ „Drive freigeben“ tippen.';
+    else if (res.status === 403 && /quota|storage/i.test(detail)) text = 'Google-Speicher voll – Beleg kann nicht abgelegt werden.';
+    const e = new Error(text); e.status = res.status; throw e;
+  }
+  return antwort;
+}
+const peQ = (s) => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+async function peFindeOderLegeOrdnerAn(name, eltern) {
+  const q = `name='${peQ(name)}' and mimeType='${PE_ORDNER_MIME}' and '${peQ(eltern)}' in parents and trashed=false`;
+  const d = await peDrive('GET', `${PE_DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id,name)&spaces=drive&pageSize=10`);
+  if (d?.files?.length) return d.files[0].id;
+  const neu = await peDrive('POST', `${PE_DRIVE_API}/files?fields=id`, { name, mimeType: PE_ORDNER_MIME, parents: [eltern] });
+  ffLog('info', 'pe_eingang', `Drive-Ordner „${name}“ angelegt.`);
+  return neu.id;
+}
+// Ordner „FamilyManager/Posteingang“ (+ Jahr) des angemeldeten Kontos
+let _peOrdnerLaeuft = {};
+function peDriveOrdner(jahr = null) {
+  const gemerkt = LS.get('pe_drive_ordner', {});
+  if (gemerkt.posteingang && (!jahr || gemerkt.jahre?.[jahr])) return Promise.resolve(jahr ? gemerkt.jahre[jahr] : gemerkt.posteingang);
+  const schluessel = jahr || '-';
+  if (_peOrdnerLaeuft[schluessel]) return _peOrdnerLaeuft[schluessel];
+  _peOrdnerLaeuft[schluessel] = (async () => {
+    const g = LS.get('pe_drive_ordner', {});
+    if (!g.posteingang) {
+      let eltern = 'root';
+      for (const name of PE_ORDNER_PFAD) eltern = await peFindeOderLegeOrdnerAn(name, eltern);
+      g.posteingang = eltern;
+      g.jahre = {};
+    }
+    if (jahr && !g.jahre?.[jahr]) g.jahre = { ...(g.jahre || {}), [jahr]: await peFindeOderLegeOrdnerAn(String(jahr), g.posteingang) };
+    LS.set('pe_drive_ordner', g);
+    return jahr ? g.jahre[jahr] : g.posteingang;
+  })().finally(() => { delete _peOrdnerLaeuft[schluessel]; });
+  return _peOrdnerLaeuft[schluessel];
+}
+
+async function peBelegHochladenEins(e, blob, wiederholung) {
+  const jahr = (e.EingangAm || peHeute()).slice(0, 4);
+  // Wiederholung: vielleicht kam der erste Upload an, nur die Antwort nicht
+  if (wiederholung) {
+    const q = `appProperties has { key='peId' and value='${peQ(e.ID)}' } and trashed=false`;
+    const d = await peDrive('GET', `${PE_DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id,webViewLink)&spaces=drive`);
+    if (d?.files?.[0]?.webViewLink) return d.files[0];
+  }
+  for (let versuch = 0; versuch < 2; versuch++) {
+    const ordner = await peDriveOrdner(jahr);
+    const meta = { name: peBelegDateiname(e), mimeType: 'image/jpeg', parents: [ordner], description: `Posteingang: ${e.Titel || ''}`, appProperties: { peId: e.ID } };
+    const grenze = 'pebeleg' + Math.random().toString(36).slice(2);
+    const roh = new Blob([
+      `--${grenze}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n`,
+      `--${grenze}\r\nContent-Type: image/jpeg\r\n\r\n`, blob, `\r\n--${grenze}--`,
+    ]);
+    try {
+      return await peDrive('POST', PE_DRIVE_UPLOAD, null, { roh, typ: `multipart/related; boundary=${grenze}` });
+    } catch (err) {
+      // Ordner in Drive gelöscht → neu suchen/anlegen
+      if (err.status === 404 && versuch === 0) { localStorage.removeItem('pe_drive_ordner'); continue; }
+      throw err;
+    }
+  }
+}
+
+// Alle offenen Belege dieses Geräts hochladen (beim Speichern, Abgleich, online)
+let _peBelegeLaeuft = null;
+function peBelegeHochladen({ still = true } = {}) {
+  if (_peBelegeLaeuft) return _peBelegeLaeuft;
+  _peBelegeLaeuft = (async () => {
+    const ids = Object.keys(peBelegeOffen());
+    if (!ids.length || !peDriveAn() || !peDriveRecht() || !LS.get('ff_google_token', null)) return;
+    let fertig = 0;
+    for (const id of ids) {
+      const e = peListe().find(x => x.ID === id);
+      const info = peBelegeOffen()[id];
+      if (!e || e.BelegLink) { await peBelegLoeschen(id).catch(() => {}); peBelegOffenSetzen(id, null); continue; }
+      try {
+        const blob = await peBelegLaden(id);
+        if (!blob) { peBelegOffenSetzen(id, null); ffLog('fehler', 'pe_eingang', `Beleg für „${e.Titel}“ nicht mehr auf dem Gerät – bitte neu fotografieren.`); continue; }
+        const datei = await peBelegHochladenEins(e, blob, (info?.versuche || 0) > 0);
+        peAendere(id, { BelegLink: datei.webViewLink || `https://drive.google.com/file/d/${datei.id}/view` });
+        await peBelegLoeschen(id).catch(() => {});
+        peBelegOffenSetzen(id, null);
+        fertig++;
+      } catch (err) {
+        peBelegOffenSetzen(id, { versuche: (info?.versuche || 0) + 1, fehler: err.offline ? '' : err.message, ts: new Date().toISOString() });
+        if (err.offline) break; // später nachholen
+        if (info?.fehler !== err.message) ffLog('fehler', 'pe_eingang', `Beleg „${e.Titel}“ hochladen: ${err.message} – wird wiederholt.`);
+      }
+    }
+    if (fertig && !still) showToast(fertig === 1 ? 'Beleg in Drive abgelegt ✓' : `${fertig} Belege in Drive abgelegt ✓`);
+  })().finally(() => { _peBelegeLaeuft = null; renderConnectionsSicher(); if (peAktiveAnsicht === 'einstellungen') peRenderBelegKarte(); });
+  return _peBelegeLaeuft;
+}
+
+// Beim Speichern eines neuen Eintrags mit Bild
+async function peBelegVormerken(id, bild) {
+  try {
+    const blob = await peBildAlsJpeg(bild);
+    await peBelegSpeichern(id, blob);
+    peBelegOffenSetzen(id, { versuche: 0, fehler: '', ts: new Date().toISOString() });
+  } catch (err) {
+    ffLog('fehler', 'pe_eingang', `Beleg speichern: ${err.message}`);
+    showToast(`Beleg konnte nicht gespeichert werden: ${err.message}`, 6000);
+    return;
+  }
+  peRenderAlles();
+  if (!peDriveRecht()) { showToast('Beleg wartet – Drive unter ⚙ freigeben.', 5000); return; }
+  await peBelegeHochladen({ still: false });
+}
+
+// ── Anzeige in der Maske ──
+function peRenderBelegInfo(e) {
+  const el = document.getElementById('peBelegInfo');
+  el.className = 'pe-aktion-info';
+  if (!e) { // neue Erfassung
+    if (!peBild) { el.innerHTML = ''; return; }
+    el.innerHTML = !peDriveAn() ? '📎 Drive-Ablage ist aus – nur der Text wird gespeichert.'
+      : peDriveRecht() ? '📎 Das Foto wird als Beleg in Google Drive abgelegt.'
+      : '📎 Das Foto wird als Beleg abgelegt, sobald Drive unter ⚙ freigegeben ist.';
+    return;
+  }
+  const offen = peBelegeOffen()[e.ID];
+  if (e.BelegLink) el.innerHTML = `📎 <a href="${escHtml(e.BelegLink)}" target="_blank" rel="noopener" id="peBelegOeffnen">Beleg öffnen ↗</a>`;
+  else if (offen) { el.innerHTML = `⏳ Beleg wartet auf Upload${offen.fehler ? ` – ${escHtml(offen.fehler)}` : ''}`; if (offen.fehler) el.className += ' fehlt'; }
+  else el.innerHTML = '';
+}
+
+// ── Einstellungen: Karte „Belege (Google Drive)“ ──
+function peRenderBelegKarte() {
+  const el = document.getElementById('peBelegInhalt');
+  if (!el) return;
+  const an = peDriveAn(), recht = peDriveRecht(), verbunden = isGoogleConnected();
+  const ordner = LS.get('pe_drive_ordner', {}).posteingang;
+  const offen = Object.values(peBelegeOffen());
+  const freigaben = LS.get('pe_drive', {}).freigaben || [];
+  el.innerHTML = `
+    <label class="pe-schalter"><input type="checkbox" id="peDriveAn"${an ? ' checked' : ''} /> Fotos als Beleg in Google Drive ablegen</label>
+    ${an ? `
+    <div class="pe-status-zeile"><span>Drive-Zugriff</span>${recht ? '<span class="ok-text">✓ erlaubt</span>' : `<button type="button" class="connect-btn" id="peDriveRechtBtn">Drive freigeben</button>`}</div>
+    ${recht ? '' : '<p class="pe-text muted">Google fragt einmal neu nach deiner Zustimmung. Die App bekommt nur Zugriff auf Dateien, die sie selbst anlegt (Recht „drive.file“) – deine übrigen Drive-Dateien sieht sie nicht. Bitte im Google-Fenster alle Haken setzen.</p>'}
+    <div class="pe-status-zeile"><span>Ordner</span>${ordner
+      ? `<a class="connect-btn secondary" href="https://drive.google.com/drive/folders/${encodeURIComponent(ordner)}" target="_blank" rel="noopener">FamilyManager/Posteingang ↗</a>`
+      : `<button type="button" class="connect-btn secondary" id="peOrdnerBtn"${recht && verbunden ? '' : ' disabled'}>Ordner anlegen</button>`}</div>
+    <div class="pe-status-zeile"><span>Warten auf Upload</span>${offen.length
+      ? `<span><b>${offen.length}</b> <button type="button" class="connect-btn secondary" id="peBelegeJetzt"${recht ? '' : ' disabled'}>Jetzt hochladen</button></span>`
+      : '<span class="ok-text">–</span>'}</div>
+    ${recht && ordner ? `
+    <p class="pe-text muted" style="margin-top:10px">Ordner für ein anderes Google-Konto freigeben (Lesezugriff auf alle Belege, auch künftige):</p>
+    <div class="pe-mit-knopf"><input class="modal-input" id="peFreigabeMail" type="email" inputmode="email" placeholder="E-Mail-Adresse" />
+      <button type="button" class="pe-plus" id="peFreigabeBtn" title="Freigeben">✓</button></div>
+    ${freigaben.length ? `<p class="pe-text muted">Freigegeben für: ${freigaben.map(escHtml).join(', ')}</p>` : ''}` : ''}
+    <p class="pe-text muted" style="margin-top:10px">Jedes Google-Konto legt seine Belege im eigenen Drive ab. Damit ihr gegenseitig alle Belege öffnen könnt, gibt jeder seinen Ordner einmal für den anderen frei.</p>`
+    : '<p class="pe-text muted">Aus: Von Fotos wird nur der erkannte Text gespeichert.</p>'}`;
+  document.getElementById('peDriveAn').onchange = (ev) => {
+    LS.set('pe_drive', { ...LS.get('pe_drive', {}), aus: !ev.target.checked });
+    peRenderBelegKarte();
+    if (ev.target.checked) peBelegeHochladen({ still: false });
+  };
+  const rb = document.getElementById('peDriveRechtBtn');
+  if (rb) rb.onclick = () => connectGoogle(FF_SCOPE_DRIVE_DATEI);
+  const ob = document.getElementById('peOrdnerBtn');
+  if (ob) ob.onclick = async () => {
+    try { await peDriveOrdner(); showToast('Ordner bereit ✓'); }
+    catch (err) { ffLog('fehler', 'pe_eingang', `Drive-Ordner: ${err.message}`); showToast(`Fehler: ${err.message}`, 6000); }
+    peRenderBelegKarte();
+  };
+  const jb = document.getElementById('peBelegeJetzt');
+  if (jb) jb.onclick = () => peBelegeHochladen({ still: false });
+  const fb = document.getElementById('peFreigabeBtn');
+  if (fb) fb.onclick = () => peOrdnerFreigeben(document.getElementById('peFreigabeMail').value.trim());
+}
+async function peOrdnerFreigeben(mail) {
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { showToast('Bitte eine gültige E-Mail-Adresse eingeben.'); return; }
+  try {
+    const ordner = await peDriveOrdner();
+    await peDrive('POST', `${PE_DRIVE_API}/files/${encodeURIComponent(ordner)}/permissions?sendNotificationEmail=true&fields=id`, { role: 'reader', type: 'user', emailAddress: mail });
+    const d = LS.get('pe_drive', {});
+    LS.set('pe_drive', { ...d, freigaben: [...new Set([...(d.freigaben || []), mail])] });
+    ffLog('info', 'pe_eingang', 'Belege-Ordner freigegeben.');
+    showToast('Ordner freigegeben ✓');
+  } catch (err) {
+    ffLog('fehler', 'pe_eingang', `Ordner freigeben: ${err.message}`);
+    showToast(`Freigabe fehlgeschlagen: ${err.message}`, 6000);
+  }
+  peRenderBelegKarte();
+}
+
+// Sync-Panel: Zeile „Belege“ + offene Uploads nachreichen (FF-CORE-Hooks)
+ffHooks.offeneNachreichen = () => { if (Object.keys(peBelegeOffen()).length) peBelegeHochladen(); };
+ffHooks.zusatzOffen = () => (Object.keys(peBelegeOffen()).length ? { pe_belege: true } : {});
+ffHooks.zusatzSyncZeilen = () => {
+  const offen = Object.values(peBelegeOffen());
+  if (!offen.length && !LS.get('pe_drive_ordner', {}).posteingang) return [];
+  const fehler = offen.some(o => o.fehler);
+  const text = fehler ? '⚠ Fehler' : offen.length ? `⏳ ${offen.length} offen` : '✓';
+  return [`<div class="sync-zeile"><span class="sync-name">Belege (Drive)</span><span class="sync-wert ${fehler ? 'fehler' : offen.length ? 'offen' : 'ok'}">${text}</span></div>`];
+};
+
 /* ===== SEKTION: Einstellungen & Einrichtung ===== */
 function peRenderEinstellungen() {
   const verbunden = isGoogleConnected();
@@ -3144,6 +3460,7 @@ function peRenderEinstellungen() {
   }
 
   peRenderAktionenKarte();
+  peRenderBelegKarte();
 
   const sel = document.getElementById('peIchWahl');
   const ich = peIch();
@@ -3210,6 +3527,7 @@ function peAbgleich() {
       await synchronisiereStammdaten();
       if (peSheetId()) await synchronisiereBereich('pe_eingang');
       await peRueckkopplung();
+      await peBelegeHochladen();
     } finally {
       _peAbgleichLaeuft = null;
       peRenderAlles();
