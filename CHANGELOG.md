@@ -1,5 +1,11 @@
 # Changelog FamilyFlow
 
+## 1.10.0 – Posteingang: mehrere Termine je Dokument, Drive-Ordner nach Typ
+- Erkennung findet alle (künftigen) Termine eines Dokuments mit Titel und Uhrzeit (auch „jeweils 16 Uhr“ und reine Datumslisten unter einer Überschrift); ab zwei Terminen Typ „Termin“ mit Terminliste.
+- Ein Eintrag, mehrere Kalendertermine: neue Spalte `Termine` (JSON mit Titel, Datum, Uhrzeit, Kalenderverweis). Maske mit Terminliste (bearbeiten, ✕ entfernen, „+ weiterer Termin“); Änderungen, Entfernen und Typwechsel werden im Kalender nachgezogen.
+- Liste zeigt „📅 n Termine“ und sortiert nach dem nächsten Termin; „Erledigt“ erst nach dem letzten Termin.
+- Belege in Drive unter `FamilyManager/Posteingang/JJJJ/{Typ}`; bei Änderung von Typ, Titel oder Partner wird der Beleg verschoben und umbenannt (nur im eigenen Drive).
+
 ## 1.9.0 – Posteingang: Belege in Google Drive (P5)
 - Fotos/Screenshots werden beim Speichern als JPEG (Qualität 0,8, max. 2.000 px) in „FamilyManager/Posteingang/JJJJ“ abgelegt; Dateiname `JJJJ-MM-TT_Typ_Partner_Titel.jpg`, Link in `BelegLink`.
 - Recht `drive.file` (nur eigene Dateien der App), wird erst beim Tippen auf „Drive freigeben“ angefragt – wer die Ablage nicht nutzt, muss nicht neu zustimmen.

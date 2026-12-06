@@ -163,6 +163,12 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
 }
 #peAbsenderHinweis[hidden] { display: none; }
 #peBildBox[hidden] { display: none; }
+#peDatumZeile[hidden], #peTermineBox[hidden], #peTerminPlus[hidden] { display: none; }
+.pe-termin-zeile { background: var(--cream); border-radius: var(--radius-sm); padding: 8px; margin-bottom: 8px; }
+.pe-termin-unten { display: flex; gap: 6px; margin-top: 6px; }
+.pe-termin-unten .modal-input { flex: 1; min-width: 0; }
+.pe-termin-zeile .modal-input { margin-bottom: 0; background: var(--surface, #fff); }
+.pe-link-knopf { background: none; color: var(--forest); font-weight: 800; font-size: 0.85rem; padding: 6px 2px; margin: 0 0 8px; }
 .pe-schalter { display: flex; align-items: center; gap: 10px; font-size: 0.9rem; font-weight: 700; color: var(--forest); margin: 2px 0 10px; }
 .pe-schalter input { width: 20px; height: 20px; accent-color: var(--forest); }
 .pe-aktion-info a { color: var(--forest); font-weight: 800; }
@@ -378,10 +384,15 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
         <label class="modal-label" for="peKalender">Kalender</label>
         <select class="modal-input" id="peKalender"></select>
       </div>
-      <div class="modal-grid2">
+      <div class="modal-grid2" id="peDatumZeile">
         <div><label class="modal-label" for="peDatum">Datum</label><input class="modal-input" id="peDatum" type="date" /></div>
         <div><label class="modal-label" for="peUhrzeit">Uhrzeit</label><input class="modal-input" id="peUhrzeit" type="time" /></div>
       </div>
+      <div id="peTermineBox" hidden>
+        <div class="modal-label">Termine <span class="muted" id="peTermineAnzahl"></span></div>
+        <div id="peTermineListe"></div>
+      </div>
+      <button type="button" class="pe-link-knopf" id="peTerminPlus" hidden>+ weiterer Termin</button>
       <div class="modal-grid2">
         <div><label class="modal-label" for="peFrist">Frist</label><input class="modal-input" id="peFrist" type="date" /></div>
         <div><label class="modal-label" for="peBetrag">Betrag (€)</label><input class="modal-input" id="peBetrag" type="text" inputmode="decimal" placeholder="0,00" /></div>
@@ -1385,10 +1396,10 @@ function sdKuerzel(name, alleNamen) {
   <script>
 /* ===== SEKTION: Grundlagen (Posteingang) ===== */
 ffApp.name = 'Posteingang';
-ffApp.version = '1.9.0';
+ffApp.version = '1.10.0';
 
 const PE_SPALTEN = ['ID', 'EingangAm', 'ErfasstVon', 'Quelle', 'Typ', 'Titel', 'PersonID', 'PartnerID', 'Datum', 'Uhrzeit',
-  'Frist', 'Betrag', 'Verwendungszweck', 'Status', 'AktionTyp', 'AktionRef', 'AktionRef2', 'BelegLink', 'Rohtext', 'Notiz',
+  'Frist', 'Betrag', 'Verwendungszweck', 'Status', 'AktionTyp', 'AktionRef', 'AktionRef2', 'Termine', 'BelegLink', 'Rohtext', 'Notiz',
   'ErledigtAm', 'ZuletztGeändert'];
 const PE_SHEET_TITEL = 'Posteingang';
 const PE_TAB = 'Eingang';
@@ -1417,6 +1428,17 @@ function peSheetId() { return sdSheetId() ? sdKonfig('PosteingangSheetID') : nul
 function peListe() { return LS.get('pe_eingang', []); }
 function peSpeichereListe(liste) { LS.set('pe_eingang', liste); }
 function peHeute() { return toLocalDateStr(new Date()); }
+// Mehrere Termine (nur Typ „Termin“): JSON-Liste [{Titel, Datum, Uhrzeit, Ref}]
+// in der Spalte „Termine“, Ref = Kalenderverweis je Termin. Leer = ein Termin
+// wie bisher (Datum/Uhrzeit/AktionRef). Datum/Uhrzeit = erster Termin.
+function peTermine(e) {
+  try { const a = JSON.parse(e?.Termine || '[]'); return Array.isArray(a) ? a.filter(t => t && t.Datum) : []; } catch (_) { return []; }
+}
+function peTermineText(liste) {
+  return liste.length >= 2 ? JSON.stringify(liste.map(t => ({ Titel: t.Titel || '', Datum: t.Datum, Uhrzeit: t.Uhrzeit || '', Ref: t.Ref || '' }))) : '';
+}
+function peMehrereTermine(e) { return e?.Typ === 'Termin' && peTermine(e).length >= 2; }
+function peLetzterTermin(e) { return peMehrereTermine(e) ? peTermine(e).map(t => t.Datum).sort().at(-1) : e.Datum; }
 
 // Datum aus dem Sheet: ISO bleibt ISO, "11.11.2026" wird umgewandelt
 function peDatum(v) {
@@ -1527,7 +1549,10 @@ function peZeigeAnsicht(name) {
 }
 
 // Stichtag für Sortierung/Fälligkeit: Frist, sonst Datum
-function peStichtag(e) { return e.Frist || e.Datum || ''; }
+function peStichtag(e) {
+  if (peMehrereTermine(e)) { const h = peHeute(), l = peTermine(e).map(t => t.Datum).sort(); return l.find(d => d >= h) || l.at(-1); }
+  return e.Frist || e.Datum || '';
+}
 // Ende der ISO-Woche (Sonntag) als "YYYY-MM-DD"
 function peWochenende() {
   const d = new Date();
@@ -1571,6 +1596,7 @@ function peEintragHtml(e) {
     e.Frist && e.Datum ? `Termin ${escHtml(peDatumKurz(e.Datum))}` : '',
     !['Neu', 'Zugeordnet'].includes(e.Status) ? escHtml(e.Status) : '',
     peAktionFehlt(e) ? '<span class="pe-warn">⚠ nicht in Google</span>' : '',
+    peMehrereTermine(e) ? `📅 ${peTermine(e).length} Termine` : '',
     e.BelegLink ? '📎' : peBelegeOffen()[e.ID] ? '📎⏳' : '',
   ].filter(Boolean).join(' · ');
   return `<button type="button" class="pe-eintrag" data-id="${escHtml(e.ID)}">
@@ -1580,7 +1606,7 @@ function peEintragHtml(e) {
       ${unter ? `<span class="pe-unter" style="display:block">${unter}</span>` : ''}
     </span>
     <span class="pe-rechts">
-      ${tag ? `<span class="pe-datum${ueberfaellig ? ' ueberfaellig' : ''}" style="display:block">${e.Uhrzeit && !e.Frist ? escHtml(peDatumKurz(tag)) + ' ' + escHtml(e.Uhrzeit) : escHtml(peDatumKurz(tag))}</span>` : ''}
+      ${tag ? `<span class="pe-datum${ueberfaellig ? ' ueberfaellig' : ''}" style="display:block">${e.Uhrzeit && !e.Frist && !peMehrereTermine(e) ? escHtml(peDatumKurz(tag)) + ' ' + escHtml(e.Uhrzeit) : escHtml(peDatumKurz(tag))}</span>` : ''}
       ${e.Betrag !== '' && e.Betrag != null ? `<span class="pe-betrag" style="display:block">${escHtml(peBetragText(e.Betrag))}</span>` : ''}
     </span>
   </button>`;
@@ -1882,6 +1908,73 @@ function peFindeTitel(text) {
 }
 
 // Gesamtergebnis des Parsers
+// Alle Termine eines Dokuments (Elternbrief, Terminliste …): je Termin-Datum
+// Uhrzeit aus demselben Abschnitt der Zeile und ein Titel aus der Zeile
+// (ohne Datum/Uhrzeit/Wochentag), sonst aus der Zeile davor/danach.
+// Vergangene Daten und doppelte (Datum+Uhrzeit) fallen weg.
+const PE_FUELLWOERTER = /\b(am|um|ab|von|bis|den|dem|der|uhr|ca|gegen|jeweils|statt|findet|stattfinden|statt\.?)\b\.?/gi;
+const PE_WOCHENTAGE = /\b(montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonnabend|sonntag|mo|di|mi|do|fr|sa|so)\b\.?,?/gi;
+function peTerminTitelAus(zeile) {
+  return zeile
+    .replace(/(?<![\d.,:])\d{1,2}(?:[:.]\d{2})?\s*(?:uhr\s*)?(?:-|–|bis)\s*\d{1,2}(?:[:.]\d{2})?\s*uhr\b/gi, ' ')
+    .replace(/(?<![\d.,:])\d{1,2}(?:[:.]\d{2})?\s*uhr\b/gi, ' ')
+    .replace(/(?<![\d.,:])\d{1,2}:\d{2}(?![\d:])/g, ' ')
+    .replace(/(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g, ' ')
+    .replace(/(?<![\d.,])\d{1,2}\.\s?\d{1,2}\.(?:\s?(?:\d{4}|\d{2})(?!\d))?/g, ' ')
+    .replace(/(?<!\d)\d{1,2}\.?\s*(januar|jan|februar|feb|märz|maerz|mär|mrz|april|apr|mai|juni|jun|juli|jul|august|aug|september|sept|sep|oktober|okt|november|nov|dezember|dez)\b\.?(?:\s*\d{4})?/gi, ' ')
+    .replace(PE_WOCHENTAGE, ' ')
+    .replace(PE_FUELLWOERTER, ' ')
+    .replace(/\btermine?\b\s*:?/gi, ' ')
+    .replace(/\s+([,.;:])/g, '$1')
+    .replace(/^[\s\-–•*·:;,.|>]+|[\s\-–•*·:;,.|(!]+$/g, '')
+    .replace(/^(und|sowie|oder|dann|danach)\b\s*/i, '')
+    .replace(/\s*\b(und|sowie|oder)$/i, '')
+    .replace(/\(\s*\)/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+function peFindeTermine(text, heute, daten = peFindeDaten(text, heute)) {
+  const t = String(text || '');
+  const zeilen = t.split('\n');
+  const zeileVon = (index) => t.slice(0, index).split('\n').length - 1;
+  const datumsZeilen = new Set(daten.map(d => zeileVon(d.index)));
+  // „jeweils 16 Uhr“ gilt für alle Termine ohne eigene Uhrzeit
+  const jeweils = zeilen.find(z => /jeweils|immer/i.test(z) && peFindeUhrzeit(z));
+  const jeweilsZeit = jeweils ? peFindeUhrzeit(jeweils) : '';
+  const termine = [];
+  const gesehen = new Set();
+  daten.filter(d => d.art === 'termin').forEach(d => {
+    if (d.iso < heute) return;
+    const nr = zeileVon(d.index);
+    const zeileStart = t.lastIndexOf('\n', d.index - 1) + 1;
+    const zeileEnde = zeileStart + zeilen[nr].length;
+    const aufZeile = daten.filter(x => x.index >= zeileStart && x.index < zeileEnde);
+    const naechstes = aufZeile.find(x => x.index > d.index);
+    const vorheriges = [...aufZeile].reverse().find(x => x.index < d.index);
+    const danach = t.slice(d.index + d.laenge, naechstes ? naechstes.index : zeileEnde);
+    const davor = t.slice(vorheriges ? vorheriges.index + vorheriges.laenge : zeileStart, d.index);
+    const uhrzeit = peFindeUhrzeit(danach) || peFindeUhrzeit(davor) || jeweilsZeit;
+    // Zeile beginnt mit Datum („12.01. Elternabend“) → Titel steht danach,
+    // sonst („Elternabend am 12.01.“) davor
+    const erstes = aufZeile[0];
+    const datumZuerst = peTerminTitelAus(t.slice(zeileStart, erstes.index)).length < 3;
+    let titel = datumZuerst ? peTerminTitelAus(danach) || peTerminTitelAus(davor) : peTerminTitelAus(davor) || peTerminTitelAus(danach);
+    if (titel.length < 3) {
+      // Überschrift über einer reinen Datumsliste
+      for (let i = nr - 1; i >= Math.max(0, nr - 8); i--) {
+        if (!zeilen[i].trim() || datumsZeilen.has(i)) continue;
+        titel = peTerminTitelAus(zeilen[i]);
+        break;
+      }
+    }
+    const schluessel = d.iso + '|' + uhrzeit;
+    if (gesehen.has(schluessel)) return;
+    gesehen.add(schluessel);
+    termine.push({ Titel: titel.length >= 3 ? titel.slice(0, 120) : '', Datum: d.iso, Uhrzeit: uhrzeit });
+  });
+  return termine.sort((a, b) => (a.Datum + a.Uhrzeit).localeCompare(b.Datum + b.Uhrzeit));
+}
+
 function peParse(text, heute) {
   const t = String(text || '');
   const daten = peFindeDaten(t, heute);
@@ -1894,6 +1987,7 @@ function peParse(text, heute) {
     datum: termin?.iso || '',
     frist: frist?.iso || '',
     alleDaten: daten,
+    termine: peFindeTermine(t, heute, daten),
     uhrzeit: peFindeUhrzeit(t),
     betrag: peFindeBetrag(t),
     iban: peFindeIban(t),
@@ -2044,6 +2138,13 @@ function peErkenne(text) {
   };
   // Geburtstag/Termin ohne eigenes Datum, aber mit "bis"-Datum → das ist dann eher die Rückmeldefrist
   const quelle = { ...vs.quelle };
+  // Mehrere Termine im Dokument → Typ Termin mit Terminliste
+  if (p.termine.length >= 2 && !['Zahlung', 'Geburtstag', 'Besorgung'].includes(felder.Typ) && peTypen().includes('Termin')) {
+    if (felder.Typ !== 'Termin') { felder.Typ = 'Termin'; quelle.Typ = `${p.termine.length} Termine im Text`; }
+    felder.Termine = peTermineText(p.termine);
+    felder.Datum = p.termine[0].Datum;
+    felder.Uhrzeit = p.termine[0].Uhrzeit;
+  }
   if (partner) quelle.PartnerID = partner.grund;
   return {
     felder, quelle, vorgabeId: vs.vorgabeId, parse: p,
@@ -2174,7 +2275,7 @@ function peWendeErkennungAn(e, nurLeere) {
   if (!erk) { peMarkiereErkannt({ quelle: {} }, []); peRenderAbsenderHinweis(null); return; }
   const gesetzt = [];
   Object.entries(erk.felder).forEach(([feld, wert]) => {
-    if (feld === 'Titel' || wert === '' || wert == null) return;
+    if (feld === 'Titel' || !PE_FELD_IDS[feld] || wert === '' || wert == null) return;
     const el = document.getElementById(PE_FELD_IDS[feld]);
     if (nurLeere) {
       if (normZelle(e[feld]) !== '') return;
@@ -2207,10 +2308,72 @@ function peFuelleMaske(e) {
   document.getElementById('peRohtext').value = e.Rohtext || '';
   document.getElementById('peRohDetails').open = false;
   document.getElementById('peKalender').innerHTML = ''; // Auswahl der vorigen Maske nicht übernehmen
+  peRenderTermineZeilen(peTermine(e), !peMaskeId && !!e.Termine);
   peRenderKalenderWahl(e);
 }
 
+// ── Mehrere Termine in der Maske ──
+function peRenderTermineZeilen(liste, automatisch = false) {
+  const box = document.getElementById('peTermineListe');
+  box.dataset.auto = automatisch ? '1' : '';
+  box.innerHTML = liste.map((t, i) => `<div class="pe-termin-zeile" data-ref="${escHtml(t.Ref || '')}">
+      <input class="modal-input pe-t-titel" type="text" maxlength="120" placeholder="Titel (leer = Titel oben)" value="${escHtml(t.Titel || '')}" aria-label="Titel Termin ${i + 1}" />
+      <div class="pe-termin-unten">
+        <input class="modal-input pe-t-datum" type="date" value="${escHtml(t.Datum || '')}" aria-label="Datum Termin ${i + 1}" />
+        <input class="modal-input pe-t-zeit" type="time" value="${escHtml(t.Uhrzeit || '')}" aria-label="Uhrzeit Termin ${i + 1}" />
+        <button type="button" class="pe-plus pe-t-weg" title="Termin entfernen">✕</button>
+      </div>
+    </div>`).join('');
+  box.querySelectorAll('.pe-t-weg').forEach(b => b.onclick = () => { b.closest('.pe-termin-zeile').remove(); box.dataset.auto = ''; peTermineSichtbarkeit(); peRenderKalenderWahl(null); });
+  box.querySelectorAll('input').forEach(el => el.addEventListener('input', () => { box.dataset.auto = ''; }));
+  box.querySelectorAll('.pe-t-datum').forEach(el => el.addEventListener('change', () => peRenderKalenderWahl(null)));
+  peTermineSichtbarkeit();
+}
+function peLeseTermineZeilen() {
+  return [...document.querySelectorAll('#peTermineListe .pe-termin-zeile')].map(z => ({
+    Titel: z.querySelector('.pe-t-titel').value.trim(),
+    Datum: z.querySelector('.pe-t-datum').value,
+    Uhrzeit: z.querySelector('.pe-t-zeit').value,
+    Ref: z.dataset.ref || '',
+  }));
+}
+function peTerminListeAktiv() {
+  return document.getElementById('peTyp').value === 'Termin' && !!document.querySelector('#peTermineListe .pe-termin-zeile');
+}
+function peTermineSichtbarkeit() {
+  const aktiv = peTerminListeAktiv();
+  document.getElementById('peTermineBox').hidden = !aktiv;
+  document.getElementById('peDatumZeile').hidden = aktiv;
+  document.getElementById('peTerminPlus').hidden = document.getElementById('peTyp').value !== 'Termin';
+  const n = document.querySelectorAll('#peTermineListe .pe-termin-zeile').length;
+  document.getElementById('peTermineAnzahl').textContent = n ? `(${n})` : '';
+}
+function peTerminHinzufuegen() {
+  let liste = peTerminListeAktiv() ? peLeseTermineZeilen() : [];
+  if (!liste.length) {
+    // Bisheriger Einzeltermin wird erste Zeile (mit seinem Kalendereintrag)
+    const e = peMaskeId ? peListe().find(x => x.ID === peMaskeId) : null;
+    const ref = peRefTeile(e?.AktionRef)?.art === 'event' ? e.AktionRef : '';
+    liste = [{ Titel: '', Datum: document.getElementById('peDatum').value, Uhrzeit: document.getElementById('peUhrzeit').value, Ref: ref }];
+  }
+  liste.push({ Titel: '', Datum: '', Uhrzeit: '', Ref: '' });
+  peRenderTermineZeilen(liste);
+  document.querySelector('#peTermineListe .pe-termin-zeile:last-child .pe-t-datum')?.focus();
+}
+// Terminliste aus der Maske: sortiert, nur Zeilen mit Datum
+function peTermineAusMaske() {
+  if (!peTerminListeAktiv()) return { aktiv: false, liste: [] };
+  const liste = peLeseTermineZeilen().filter(t => t.Datum).sort((a, b) => (a.Datum + a.Uhrzeit).localeCompare(b.Datum + b.Uhrzeit));
+  return { aktiv: true, liste };
+}
+
 function peLeseMaske() {
+  const tm = peTermineAusMaske();
+  const termine = tm.aktiv ? {
+    Termine: peTermineText(tm.liste),
+    Datum: tm.liste[0]?.Datum || '',
+    Uhrzeit: tm.liste[0]?.Uhrzeit || '',
+  } : document.getElementById('peTyp').value === 'Termin' ? { Termine: '' } : {};
   return {
     Typ: document.getElementById('peTyp').value,
     PersonID: document.getElementById('pePerson').value,
@@ -2223,6 +2386,7 @@ function peLeseMaske() {
     Verwendungszweck: document.getElementById('peVerwendung').value.trim(),
     Notiz: document.getElementById('peNotiz').value.trim(),
     Rohtext: document.getElementById('peRohtext').value.slice(0, PE_ROHTEXT_MAX),
+    ...termine,
   };
 }
 // Gewählter Kalender (nur für das Anlegen, wird nicht gespeichert; leer = automatisch)
@@ -2294,6 +2458,7 @@ function peStatusNachBestaetigung(typ) { return typ === 'Info' ? 'Abgelegt' : 'Z
 function pePruefeMaske(felder, streng) {
   if (!felder.Titel) { showToast('Bitte einen Titel eingeben.'); return false; }
   if (streng && !felder.Typ) { showToast('Bitte einen Typ wählen.'); return false; }
+  if (peTerminListeAktiv() && peLeseTermineZeilen().some(t => !t.Datum && t.Titel)) { showToast('Bitte bei jedem Termin ein Datum eingeben (oder ✕ zum Entfernen).'); return false; }
   if (streng && ['Termin', 'Geburtstag'].includes(felder.Typ) && !felder.Datum) { showToast(`Für einen ${felder.Typ} bitte ein Datum eingeben.`); return false; }
   if (document.getElementById('peBetrag').value.trim() && felder.Betrag === '') { showToast('Betrag nicht lesbar – bitte z. B. 84,20 eingeben.'); return false; }
   return true;
@@ -2334,7 +2499,7 @@ function peAendere(id, aenderung) {
 }
 
 // Felder, die in Termin/Aufgabe stehen → bei Änderung dort nachziehen
-const PE_AKTION_FELDER = ['Titel', 'Datum', 'Uhrzeit', 'Frist', 'Betrag', 'PartnerID', 'PersonID', 'Notiz', 'Verwendungszweck'];
+const PE_AKTION_FELDER = ['Titel', 'Datum', 'Uhrzeit', 'Frist', 'Betrag', 'PartnerID', 'PersonID', 'Notiz', 'Verwendungszweck', 'Termine'];
 
 async function peSpeichereVorhanden(id) {
   const alt = peListe().find(e => e.ID === id);
@@ -2348,14 +2513,27 @@ async function peSpeichereVorhanden(id) {
   if (typGeaendert) {
     loeschen = confirm(`Der Typ ist jetzt „${felder.Typ || '–'}“.\n\nBisherigen Termin/Aufgabe in Google löschen und passend neu anlegen?`);
   }
-  peAendere(id, { ...felder, ...(bestaetigen ? { Status: peStatusNachBestaetigung(felder.Typ) } : {}) });
+  // Terminliste: Einzeltermin ↔ Liste umstellen, entfernte Termine merken
+  const tm = peTermineAusMaske();
+  const extra = {};
+  let entfernt = [];
+  if (tm.aktiv && !typGeaendert) {
+    const bleiben = new Set(tm.liste.map(t => t.Ref).filter(Boolean));
+    extra.AktionRef = tm.liste.length === 1 ? tm.liste[0].Ref : '';
+    extra.AktionTyp = bleiben.size ? 'Termin' : '';
+    entfernt = [alt.AktionRef, ...peTermine(alt).map(t => t.Ref)].filter(r => r && peRefTeile(r)?.art === 'event' && !bleiben.has(r));
+  }
+  peAendere(id, { ...felder, ...extra, ...(bestaetigen ? { Status: peStatusNachBestaetigung(felder.Typ) } : {}) });
   if (bestaetigen) peLerne({ ...alt, ...felder }, peMaskeErkennung);
   peSchliesseMaske();
   showToast('Gespeichert ✓');
+  if (entfernt.length) await peLoescheTermine(entfernt, felder.Titel);
   if (loeschen) await peAktionLoeschen(id);
   else if (!typGeaendert && PE_AKTION_FELDER.some(sp => String(felder[sp] ?? '') !== String(alt[sp] ?? ''))) await peAktionAktualisieren(id);
   const jetzt = peListe().find(e => e.ID === id);
-  if (jetzt && peAktionFehlt(jetzt) && (bestaetigen || loeschen)) await peAktionAnlegen(id, { kalender });
+  if (jetzt && peAktionFehlt(jetzt) && (bestaetigen || loeschen || tm.aktiv)) await peAktionAnlegen(id, { kalender });
+  // Beleg in den Ordner des (neuen) Typs verschieben und umbenennen
+  if (jetzt?.BelegLink && ['Typ', 'Titel', 'PartnerID'].some(sp => String(felder[sp] ?? '') !== String(alt[sp] ?? ''))) await peBelegNachTyp(jetzt);
 }
 
 async function peSetzeStatus(id, status) {
@@ -2652,7 +2830,7 @@ function peErkenneRohtextNeu() {
   peMaskeErkennung = erk;
   const gesetzt = [];
   Object.entries(erk.felder).forEach(([feld, wert]) => {
-    if (wert === '' || wert == null) return;
+    if (wert === '' || wert == null || !PE_FELD_IDS[feld]) return;
     const el = document.getElementById(PE_FELD_IDS[feld]);
     if (el.value && !peIstErkannt(feld)) return;
     if (el.tagName === 'SELECT' && ![...el.options].some(o => o.value === wert)) return;
@@ -2660,6 +2838,12 @@ function peErkenneRohtextNeu() {
     if (feld !== 'Titel') gesetzt.push(feld);
   });
   gesetzt.forEach(f => peSetzeErkannt(f, erk.quelle[f] || ''));
+  // Terminliste ersetzen, solange sie nicht von Hand bearbeitet ist und nichts im Kalender steht
+  const zeilen = peLeseTermineZeilen();
+  if (erk.felder.Termine && !zeilen.some(t => t.Ref) && (!zeilen.length || document.getElementById('peTermineListe').dataset.auto === '1')) {
+    peRenderTermineZeilen(peTermine(erk.felder), true);
+    gesetzt.push('Termine');
+  }
   peRenderAbsenderHinweis(erk.neuerAbsender);
   peRenderKalenderWahl(null);
   showToast(gesetzt.length ? `${gesetzt.length} Felder neu erkannt.` : 'Nichts Neues erkannt.');
@@ -2699,10 +2883,11 @@ function peRefTeile(ref) {
 }
 function peBrauchtTermin(e) { return ['Termin', 'Geburtstag'].includes(e.Typ); }
 function peBrauchtAufgabe(e) { return ['Zahlung', 'Besorgung'].includes(e.Typ); }
-function peHatAktion(e) { return !!(e.AktionRef || e.AktionRef2); }
+function peHatAktion(e) { return !!(e.AktionRef || e.AktionRef2 || peTermine(e).some(t => t.Ref)); }
 // Bestätigter Eintrag, dem noch Termin/Aufgabe fehlt
 function peAktionFehlt(e) {
   if (!e || e.Status !== 'Zugeordnet') return false;
+  if (peMehrereTermine(e)) return peTermine(e).some(t => !t.Ref);
   if ((peBrauchtTermin(e) || peBrauchtAufgabe(e)) && !e.AktionRef) return true;
   return e.Typ === 'Geburtstag' && !e.AktionRef2;
 }
@@ -2773,7 +2958,7 @@ function peKalenderName(id) {
 function peRenderKalenderWahl(eintrag) {
   const e = eintrag || { ...(peMaskeId ? peListe().find(x => x.ID === peMaskeId) : {}), ...peLeseMaske() };
   const zeile = document.getElementById('peKalenderZeile');
-  const zeigen = peBrauchtTermin(e) && !e.AktionRef;
+  const zeigen = peBrauchtTermin(e) && (peMehrereTermine(e) ? peTermine(e).some(t => !t.Ref) : !e.AktionRef);
   zeile.hidden = !zeigen;
   if (!zeigen) return;
   const sel = document.getElementById('peKalender');
@@ -2796,9 +2981,14 @@ function peRenderAktionInfo(e) {
   if (r1?.art === 'event') teile.push(`📅 Termin in „${escHtml(peKalenderName(r1.behaelter))}“`);
   if (r1?.art === 'task') teile.push('✅ Aufgabe in Google Tasks');
   if (r2) teile.push('🎁 Geschenk-Aufgabe in Google Tasks');
+  const mehrere = peMehrereTermine(e) ? peTermine(e) : null;
+  if (mehrere) {
+    const mitRef = mehrere.filter(t => t.Ref);
+    if (mitRef.length) teile.push(`📅 ${mitRef.length} von ${mehrere.length} Terminen in „${escHtml(peKalenderName(peRefTeile(mitRef[0].Ref).behaelter))}“`);
+  }
   if (peAktionFehlt(e)) {
     el.classList.add('fehlt');
-    el.innerHTML = `${teile.length ? teile.join(' · ') + '<br>' : ''}⚠ ${peBrauchtTermin(e) && !e.AktionRef ? 'Termin' : 'Aufgabe'} noch nicht in Google angelegt.<button type="button" id="peAktionJetzt">Jetzt anlegen</button>`;
+    el.innerHTML = `${teile.length ? teile.join(' · ') + '<br>' : ''}⚠ ${mehrere ? `${mehrere.filter(t => !t.Ref).length} Termine` : peBrauchtTermin(e) && !e.AktionRef ? 'Termin' : 'Aufgabe'} noch nicht in Google angelegt.<button type="button" id="peAktionJetzt">Jetzt anlegen</button>`;
     document.getElementById('peAktionJetzt').onclick = async () => {
       const kalender = peGewaehlterKalender();
       peSchliesseMaske();
@@ -2822,6 +3012,11 @@ function peBeschreibung(e) {
     kuerzel ? `@${kuerzel}` : '', // Personen-Zuordnung wie in FamilyFlow (S3)
     `Posteingang-ID: ${e.ID}`,
   ].filter(Boolean).join('\n');
+}
+// Ein Termin aus der Liste als „Eintrag“ für Kalenderdaten
+function peTerminAlsEintrag(e, t) {
+  const eigen = t.Titel && t.Titel !== e.Titel;
+  return { ...e, Titel: t.Titel || e.Titel, Datum: t.Datum, Uhrzeit: t.Uhrzeit || '', Notiz: [eigen ? `Aus: ${e.Titel}` : '', e.Notiz].filter(Boolean).join('\n') };
 }
 function peTerminDaten(e) {
   const daten = { summary: e.Titel || '(ohne Titel)', description: peBeschreibung(e) };
@@ -2909,7 +3104,25 @@ async function peAktionAnlegen(id, { kalender = null, still = false } = {}) {
     const aend = {};
     const angelegt = [];
     try {
-      if (peBrauchtTermin(e) && !e.AktionRef) {
+      if (peMehrereTermine(e)) {
+        if (!ffHatScope(FF_SCOPE_KALENDER_SCHREIBEN)) {
+          const f = new Error('Kalender-Schreibrecht fehlt – bitte unter ⚙ „Google neu verbinden“ tippen.'); f.recht = true; throw f;
+        }
+        const kal = kalender || peKalenderFuer(e).id;
+        const liste = peTermine(e);
+        let neu = 0;
+        try {
+          for (const t of liste) {
+            if (t.Ref) continue;
+            const ev = await peGoogle('POST', `${PE_CAL_API}/calendars/${encodeURIComponent(kal)}/events`, peTerminDaten(peTerminAlsEintrag(e, t)));
+            t.Ref = `event:${kal}|${ev.id}`;
+            neu++;
+          }
+        } finally {
+          if (neu) aend.Termine = JSON.stringify(liste); // auch bei Abbruch: Angelegtes merken
+        }
+        if (neu) angelegt.push(`${neu === 1 ? 'Termin' : neu + ' Termine'} in „${peKalenderName(kal)}“`);
+      } else if (peBrauchtTermin(e) && !e.AktionRef) {
         if (!ffHatScope(FF_SCOPE_KALENDER_SCHREIBEN)) {
           const f = new Error('Kalender-Schreibrecht fehlt – bitte unter ⚙ „Google neu verbinden“ tippen.'); f.recht = true; throw f;
         }
@@ -2938,7 +3151,8 @@ async function peAktionAnlegen(id, { kalender = null, still = false } = {}) {
       if (Object.keys(aend).length) {
         const jetzt = peListe().find(x => x.ID === id) || e;
         const ref1 = aend.AktionRef || jetzt.AktionRef, ref2 = aend.AktionRef2 || jetzt.AktionRef2;
-        aend.AktionTyp = [peRefTeile(ref1)?.art === 'event' ? 'Termin' : ref1 ? 'Aufgabe' : '', ref2 ? 'Aufgabe' : ''].filter(Boolean).join('+');
+        aend.AktionTyp = [peRefTeile(ref1)?.art === 'event' ? 'Termin' : ref1 ? 'Aufgabe' : '', ref2 ? 'Aufgabe' : ''].filter(Boolean).join('+')
+          || (peTermine({ Termine: aend.Termine ?? jetzt.Termine }).some(t => t.Ref) ? 'Termin' : '');
         peAendere(id, aend);
       }
     }
@@ -2976,11 +3190,12 @@ async function peAktionAktualisieren(id) {
   if (!e || !peHatAktion(e)) return;
   const meldungen = [];
   try {
-    for (const [ref, art] of [[e.AktionRef, 'haupt'], [e.AktionRef2, 'geschenk']]) {
+    const refs = [[e.AktionRef, 'haupt'], [e.AktionRef2, 'geschenk'], ...(peMehrereTermine(e) ? peTermine(e).map(t => [t.Ref, t]) : [])];
+    for (const [ref, art] of refs) {
       if (!ref) continue;
       if (peRefTeile(ref)?.art === 'event' && !ffHatScope(FF_SCOPE_KALENDER_SCHREIBEN)) { meldungen.push('Kalender-Schreibrecht fehlt'); continue; }
       const ergebnis = await peBearbeiteRef(ref, {
-        termin: (url) => peGoogle('PATCH', url, peTerminDaten(e)),
+        termin: (url) => peGoogle('PATCH', url, peTerminDaten(typeof art === 'object' ? peTerminAlsEintrag(e, art) : e)),
         aufgabe: (url) => { const d = peAufgabeDaten(e, art); return peGoogle('PATCH', url, { title: d.title, due: d.due || null, notes: d.notes }); },
       });
       if (ergebnis === 'fremd') meldungen.push('Aufgabe gehört zu einem anderen Google-Konto – dort nicht geändert');
@@ -3010,6 +3225,17 @@ async function peAktionLoeschen(id) {
       if (['ok', 'weg'].includes(ergebnis)) aend[feld] = '';
       else offen.push(ergebnis === 'fremd' ? 'Aufgabe eines anderen Google-Kontos' : 'Termin (kein Schreibrecht)');
     }
+    const liste = peTermine(e);
+    let listeGeaendert = false;
+    try {
+      for (const t of liste) {
+        if (!t.Ref) continue;
+        const ergebnis = await peBearbeiteRef(t.Ref, { termin: (url) => peGoogle('DELETE', url) });
+        if (['ok', 'weg'].includes(ergebnis)) { t.Ref = ''; listeGeaendert = true; } else offen.push('Termin (kein Schreibrecht)');
+      }
+    } finally {
+      if (listeGeaendert) aend.Termine = JSON.stringify(liste);
+    }
     if (offen.length) {
       ffLog('info', 'pe_eingang', `„${e.Titel}“: nicht gelöscht – ${offen.join(', ')}. Bitte dort von Hand löschen.`);
       showToast('Teilweise gelöscht – siehe Fehlerlog.', 5000);
@@ -3019,10 +3245,28 @@ async function peAktionLoeschen(id) {
     showToast(`Nicht gelöscht: ${err.message}`, 6000);
   } finally {
     if (Object.keys(aend).length) {
-      const rest = { AktionRef: e.AktionRef, AktionRef2: e.AktionRef2, ...aend };
-      aend.AktionTyp = rest.AktionRef || rest.AktionRef2 ? e.AktionTyp : '';
+      const rest = { AktionRef: e.AktionRef, AktionRef2: e.AktionRef2, Termine: e.Termine, ...aend };
+      aend.AktionTyp = rest.AktionRef || rest.AktionRef2 || peTermine(rest).some(t => t.Ref) ? e.AktionTyp : '';
       peAendere(id, aend);
     }
+  }
+}
+
+// Aus der Terminliste entfernte Termine im Kalender löschen
+async function peLoescheTermine(refs, titel) {
+  const offen = [];
+  for (const ref of refs) {
+    try {
+      const ergebnis = await peBearbeiteRef(ref, { termin: (url) => peGoogle('DELETE', url) });
+      if (!['ok', 'weg'].includes(ergebnis)) offen.push(ref);
+    } catch (err) {
+      offen.push(ref);
+      if (!err.offline) ffLog('fehler', 'pe_eingang', `Entfernten Termin zu „${titel}“ löschen: ${err.message}`);
+    }
+  }
+  if (offen.length) {
+    ffLog('info', 'pe_eingang', `„${titel}“: ${offen.length} entfernte${offen.length === 1 ? 'r Termin' : ' Termine'} nicht im Kalender gelöscht – bitte dort von Hand löschen.`);
+    showToast('Entfernte Termine bitte im Kalender von Hand löschen.', 5000);
   }
 }
 
@@ -3066,8 +3310,9 @@ function peRueckkopplung() {
     const aenderungen = {};
     // Termine in der Vergangenheit
     peListe().forEach(e => {
-      if (e.Status === 'Zugeordnet' && peBrauchtTermin(e) && e.Datum && e.Datum < heute) {
-        aenderungen[e.ID] = { Status: 'Erledigt', ErledigtAm: e.Datum };
+      const letzter = peLetzterTermin(e);
+      if (e.Status === 'Zugeordnet' && peBrauchtTermin(e) && letzter && letzter < heute) {
+        aenderungen[e.ID] = { Status: 'Erledigt', ErledigtAm: letzter };
       }
     });
     if (isGoogleConnected()) {
@@ -3152,7 +3397,7 @@ function peRenderAktionenKarte() {
 
 /* ===== SEKTION: Belege in Google Drive ===== */
 // Fotos/Screenshots werden als JPEG (Qualität 0,8, max. 2.000 px) in
-// „FamilyManager/Posteingang/JJJJ“ im Drive des angemeldeten Kontos abgelegt,
+// „FamilyManager/Posteingang/JJJJ/{Typ}“ im Drive des angemeldeten Kontos abgelegt,
 // der Link steht in BelegLink. Recht: drive.file – die App sieht nur Dateien,
 // die sie selbst angelegt hat. Deshalb hat jedes Google-Konto seinen eigenen
 // Ordner; geteilt wird der Ordner „Posteingang“ (Dateien erben die Freigabe).
@@ -3247,30 +3492,62 @@ async function peFindeOderLegeOrdnerAn(name, eltern) {
   ffLog('info', 'pe_eingang', `Drive-Ordner „${name}“ angelegt.`);
   return neu.id;
 }
-// Ordner „FamilyManager/Posteingang“ (+ Jahr) des angemeldeten Kontos
-let _peOrdnerLaeuft = {};
-function peDriveOrdner(jahr = null) {
-  const gemerkt = LS.get('pe_drive_ordner', {});
-  if (gemerkt.posteingang && (!jahr || gemerkt.jahre?.[jahr])) return Promise.resolve(jahr ? gemerkt.jahre[jahr] : gemerkt.posteingang);
-  const schluessel = jahr || '-';
+// Ordner „FamilyManager/Posteingang“ (+ Jahr, + Typ) des angemeldeten Kontos.
+// Gemerkt je Gerät: { posteingang, jahre: {2026: id}, typen: {'2026/Zahlung': id} }
+const PE_OHNE_TYP = 'Ohne Typ';
+const _peOrdnerLaeuft = {};
+function peDriveOrdner(jahr = null, typ = null) {
+  const schluessel = `${jahr || '-'}/${typ || '-'}`;
+  const g0 = LS.get('pe_drive_ordner', {});
+  const fertig = (g) => (typ ? g.typen?.[`${jahr}/${typ}`] : jahr ? g.jahre?.[jahr] : g.posteingang);
+  if (g0.posteingang && fertig(g0)) return Promise.resolve(fertig(g0));
   if (_peOrdnerLaeuft[schluessel]) return _peOrdnerLaeuft[schluessel];
   _peOrdnerLaeuft[schluessel] = (async () => {
+    if (jahr) await peDriveOrdner(); // erst die Basis (verhindert doppelte Ordner)
+    if (typ) await peDriveOrdner(jahr);
     const g = LS.get('pe_drive_ordner', {});
     if (!g.posteingang) {
       let eltern = 'root';
       for (const name of PE_ORDNER_PFAD) eltern = await peFindeOderLegeOrdnerAn(name, eltern);
-      g.posteingang = eltern;
-      g.jahre = {};
+      g.posteingang = eltern; g.jahre = {}; g.typen = {};
+    } else if (jahr && !typ && !g.jahre?.[jahr]) {
+      g.jahre = { ...(g.jahre || {}), [jahr]: await peFindeOderLegeOrdnerAn(String(jahr), g.posteingang) };
+    } else if (typ && !g.typen?.[`${jahr}/${typ}`]) {
+      g.typen = { ...(g.typen || {}), [`${jahr}/${typ}`]: await peFindeOderLegeOrdnerAn(typ, g.jahre[jahr]) };
     }
-    if (jahr && !g.jahre?.[jahr]) g.jahre = { ...(g.jahre || {}), [jahr]: await peFindeOderLegeOrdnerAn(String(jahr), g.posteingang) };
     LS.set('pe_drive_ordner', g);
-    return jahr ? g.jahre[jahr] : g.posteingang;
+    return fertig(g);
   })().finally(() => { delete _peOrdnerLaeuft[schluessel]; });
   return _peOrdnerLaeuft[schluessel];
 }
+function peBelegOrdnerFuer(e) {
+  return peDriveOrdner((e.EingangAm || peHeute()).slice(0, 4), normZelle(e.Typ) || PE_OHNE_TYP);
+}
+function peBelegDateiId(link) {
+  const m = String(link || '').match(/\/d\/([\w-]+)|[?&]id=([\w-]+)/);
+  return m ? m[1] || m[2] : '';
+}
+// Typ/Titel/Partner geändert → Beleg in den passenden Ordner verschieben und umbenennen.
+// Belege aus dem Drive eines anderen Kontos sind für die App nicht erreichbar (drive.file).
+async function peBelegNachTyp(e) {
+  const fid = peBelegDateiId(e.BelegLink);
+  if (!fid || !peDriveAn() || !peDriveRecht() || !isGoogleConnected()) return;
+  try {
+    const d = await peDrive('GET', `${PE_DRIVE_API}/files/${encodeURIComponent(fid)}?fields=parents,name`);
+    const ziel = await peBelegOrdnerFuer(e);
+    const name = peBelegDateiname(e);
+    const alt = (d?.parents || []).filter(x => x !== ziel);
+    if (!alt.length && d?.name === name) return;
+    await peDrive('PATCH', `${PE_DRIVE_API}/files/${encodeURIComponent(fid)}?fields=id${alt.length ? `&addParents=${encodeURIComponent(ziel)}&removeParents=${encodeURIComponent(alt.join(','))}` : ''}`, { name });
+    ffLog('info', 'pe_eingang', `Beleg „${e.Titel}“ in Drive nach „${(e.EingangAm || peHeute()).slice(0, 4)}/${normZelle(e.Typ) || PE_OHNE_TYP}“ verschoben.`);
+  } catch (err) {
+    if (err.status === 404 || err.status === 403) ffLog('info', 'pe_eingang', `Beleg „${e.Titel}“ liegt im Drive eines anderen Google-Kontos – dort nicht verschoben.`);
+    else if (err.status === 400 && /parent|ordner/i.test(err.message)) { localStorage.removeItem('pe_drive_ordner'); ffLog('fehler', 'pe_eingang', `Beleg verschieben: ${err.message}`); }
+    else if (!err.offline) ffLog('fehler', 'pe_eingang', `Beleg verschieben: ${err.message}`);
+  }
+}
 
 async function peBelegHochladenEins(e, blob, wiederholung) {
-  const jahr = (e.EingangAm || peHeute()).slice(0, 4);
   // Wiederholung: vielleicht kam der erste Upload an, nur die Antwort nicht
   if (wiederholung) {
     const q = `appProperties has { key='peId' and value='${peQ(e.ID)}' } and trashed=false`;
@@ -3278,7 +3555,7 @@ async function peBelegHochladenEins(e, blob, wiederholung) {
     if (d?.files?.[0]?.webViewLink) return d.files[0];
   }
   for (let versuch = 0; versuch < 2; versuch++) {
-    const ordner = await peDriveOrdner(jahr);
+    const ordner = await peBelegOrdnerFuer(e);
     const meta = { name: peBelegDateiname(e), mimeType: 'image/jpeg', parents: [ordner], description: `Posteingang: ${e.Titel || ''}`, appProperties: { peId: e.ID } };
     const grenze = 'pebeleg' + Math.random().toString(36).slice(2);
     const roh = new Blob([
@@ -3383,7 +3660,7 @@ function peRenderBelegKarte() {
     <div class="pe-mit-knopf"><input class="modal-input" id="peFreigabeMail" type="email" inputmode="email" placeholder="E-Mail-Adresse" />
       <button type="button" class="pe-plus" id="peFreigabeBtn" title="Freigeben">✓</button></div>
     ${freigaben.length ? `<p class="pe-text muted">Freigegeben für: ${freigaben.map(escHtml).join(', ')}</p>` : ''}` : ''}
-    <p class="pe-text muted" style="margin-top:10px">Jedes Google-Konto legt seine Belege im eigenen Drive ab. Damit ihr gegenseitig alle Belege öffnen könnt, gibt jeder seinen Ordner einmal für den anderen frei.</p>`
+    <p class="pe-text muted" style="margin-top:10px">Belege landen in Unterordnern je Jahr und Typ (z. B. 2026/Zahlung). Jedes Google-Konto legt seine Belege im eigenen Drive ab. Damit ihr gegenseitig alle Belege öffnen könnt, gibt jeder seinen Ordner einmal für den anderen frei.</p>`
     : '<p class="pe-text muted">Aus: Von Fotos wird nur der erkannte Text gespeichert.</p>'}`;
   document.getElementById('peDriveAn').onchange = (ev) => {
     LS.set('pe_drive', { ...LS.get('pe_drive', {}), aus: !ev.target.checked });
@@ -3556,7 +3833,8 @@ function peSetup() {
   peSetupErkanntMarker();
   peSetupBild();
   document.getElementById('pePartner').onchange = () => { peBeiPartnerWahl(); peRenderKalenderWahl(null); };
-  document.getElementById('peTyp').onchange = () => peRenderKalenderWahl(null);
+  document.getElementById('peTyp').onchange = () => { peTermineSichtbarkeit(); peRenderKalenderWahl(null); };
+  document.getElementById('peTerminPlus').onclick = peTerminHinzufuegen;
   document.getElementById('pePerson').onchange = () => peRenderKalenderWahl(null);
   document.getElementById('peGoogleBtn').onclick = () => connectGoogle();
   document.getElementById('peMaske').addEventListener('click', (ev) => { if (ev.target.id === 'peMaske') peSchliesseMaske(); });
