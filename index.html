@@ -3939,6 +3939,16 @@ function renderPufferMorgen() {
   renderPufferVorschlaege('morgenVorschlaege', morgen, cap);
 }
 
+// ── KEINE EIGENE MAHLZEIT ─────────────────────────────────────
+// Zutaten, die Teil einer Mahlzeit sind (Beeren gehören ins Müsli) und daher
+// nie als Essen oder Alternative vorgeschlagen werden. Teilwort genügt:
+// "beere" trifft Beerenmischung, Blaubeeren, Erdbeeren, Himbeeren usw.
+const KEINE_MAHLZEIT_BEGRIFFE = ['beere'];
+function istKeineMahlzeit(titel) {
+  const t = String(titel || '').toLowerCase();
+  return KEINE_MAHLZEIT_BEGRIFFE.some(w => t.includes(w));
+}
+
 // ── VORSCHLÄGE BEI KNAPPEM PUFFER ─────────────────────────────
 function istSchnellesEssen(e) {
   const t = (e.title || '').toLowerCase();
@@ -3954,7 +3964,7 @@ function schnelleEssenOptionen() {
     ['Frühstück', 'Mittag', 'Abend', 'sonstige'].forEach(s =>
       (Array.isArray(tag?.[s]) ? tag[s] : []).forEach(e => { if (e.kuehltrucheId) bereitsGeplant.add(e.kuehltrucheId); })));
 
-  const verfuegbar = v => (v.menge === null || v.menge === undefined || v.menge > 0) && !bereitsGeplant.has(v.id);
+  const verfuegbar = v => (v.menge === null || v.menge === undefined || v.menge > 0) && !bereitsGeplant.has(v.id) && !istKeineMahlzeit(v.title);
   const alle = getVorratMitStatus();
   const reste = alle.filter(v => v.istRest && verfuegbar(v))
     .sort((a, b) => (b.tageAlt || 0) - (a.tageAlt || 0))
@@ -4278,9 +4288,12 @@ function checkBrotvorratKnapp() {
 // Datengesteuert: gepflegt in der App (Karte "Regeln" unter Familie),
 // gespeichert im Tab "Regeln" des Wartung-Sheets. Eine Zeile = ein Schritt:
 //   { id, ausloeser: 'wäsche waschen', typ: 'folge'|'material', inhalt, versatz }
+// Folgeaufgabe mit Alternativen: Inhalt mit „|“ trennen („Trockner starten |
+// Wäsche auf den Wäscheständer hängen“). Beide erscheinen; wird eine
+// abgehakt, verschwindet die andere.
 // Auslöser: alle Wörter müssen im Aufgabentitel vorkommen (Groß-/Klein egal).
 const DEFAULT_REGELN = [
-  { id: 'rg_w1', ausloeser: 'wäsche waschen', typ: 'folge', inhalt: 'Trockner starten',     versatz: 0 },
+  { id: 'rg_w1', ausloeser: 'wäsche waschen', typ: 'folge', inhalt: 'Trockner starten | Wäsche auf den Wäscheständer hängen', versatz: 0 },
   { id: 'rg_w2', ausloeser: 'wäsche waschen', typ: 'folge', inhalt: 'Wäsche zusammenlegen', versatz: 1 },
   { id: 'rg_w3', ausloeser: 'wäsche waschen', typ: 'folge', inhalt: 'Wäsche aufräumen',     versatz: 1 },
   { id: 'rg_b1', ausloeser: 'bad putzen',     typ: 'material', inhalt: 'Badreiniger',       versatz: null },
@@ -4288,6 +4301,24 @@ const DEFAULT_REGELN = [
 ];
 const REGEL_AUSLOESE_FENSTER_TAGE = 7;  // nur kürzlich abgehakte Auslöser zählen
 const MATERIAL_VORLAUF_TAGE = 3;        // Material für Aufgaben bis so viele Tage im Voraus prüfen
+
+function regelOptionen(inhalt) {
+  return String(inhalt || '').split('|').map(s => s.trim()).filter(Boolean);
+}
+// Einmalig je Gerät: Standardregel „Trockner starten“ um die Alternative
+// Wäscheständer ergänzen (auch wenn die Regeln schon im Sheet stehen).
+function migriereRegelWaeschestaender() {
+  if (LS.get('ff_mig_waeschestaender', false)) return;
+  const regeln = LS.get('ff_regeln', null);
+  if (!regeln) return; // noch keine gespeicherten Regeln → Standardregeln enthalten sie schon
+  LS.set('ff_mig_waeschestaender', true);
+  const r = regeln.find(x => x.id === 'rg_w1' && x.typ === 'folge' && normKey(x.inhalt) === 'trockner starten');
+  if (!r) return;
+  r.inhalt = 'Trockner starten | Wäsche auf den Wäscheständer hängen';
+  LS.set('ff_regeln', regeln);
+  meldeAenderung('regeln');
+  ffLog('info', 'regeln', 'Regel „Wäsche waschen“: Alternative Wäscheständer ergänzt.');
+}
 
 function getRegeln() {
   return LS.get('ff_regeln', null) ?? DEFAULT_REGELN;
@@ -4378,19 +4409,26 @@ function getFolgeaufgabenFuerHeute() {
       const faellig = toLocalDateStr(f);
       if (faellig > heute) return; // noch nicht dran
 
-      const regelId = `regel-${r.id}-${a.id}`;
-      const erledigt = bereitsErledigt.has(regelId);
-      if (erledigt && faellig !== heute) return; // erledigte nur am Fälligkeitstag noch zeigen
+      // Alternativen („A | B“): erste behält die bisherige ID
+      const optionen = regelOptionen(r.inhalt);
+      const basisId = `regel-${r.id}-${a.id}`;
+      const ids = optionen.map((_, i) => (i === 0 ? basisId : `${basisId}-alt${i}`));
+      const gewaehlt = ids.find(id => bereitsErledigt.has(id));
+      if (gewaehlt && faellig !== heute) return; // erledigte nur am Fälligkeitstag noch zeigen
 
-      folgeaufgaben.push({
-        id: regelId,
-        title: r.inhalt,
-        duration: 0,
-        done: erledigt,
-        virtuell: true,
-        regelBasiert: true,
-        date: faellig,
-        subtitle: `Folge von "${a.title}"`,
+      optionen.forEach((titel, i) => {
+        if (gewaehlt && ids[i] !== gewaehlt) return; // andere Möglichkeit gewählt
+        const andere = optionen.filter((_, j) => j !== i);
+        folgeaufgaben.push({
+          id: ids[i],
+          title: titel,
+          duration: 0,
+          done: ids[i] === gewaehlt,
+          virtuell: true,
+          regelBasiert: true,
+          date: faellig,
+          subtitle: `Folge von "${a.title}"${andere.length && !gewaehlt ? ` · oder: ${andere.join(' / ')}` : ''}`,
+        });
       });
     });
   });
@@ -6422,7 +6460,7 @@ function renderRegeln() {
       return `
         <div class="regel-gruppe">
           <div class="regel-ausloeser">Wenn „${g.titel}" erledigt</div>
-          ${folge.map(r => zeile(r, '→ ' + r.inhalt, VERSATZ_TEXT(r.versatz))).join('')}
+          ${folge.map(r => zeile(r, '→ ' + regelOptionen(r.inhalt).map(escHtml).join(' <i>oder</i> '), VERSATZ_TEXT(r.versatz))).join('')}
           ${material.map(r => zeile(r, '🛒 ' + r.inhalt, 'Material')).join('')}
         </div>`;
     }).join('');
@@ -6474,7 +6512,7 @@ function renderRegelChips() {
 function aktualisiereRegelTyp() {
   const typ = document.getElementById('rmTyp').value;
   const istMaterial = typ === 'material';
-  document.getElementById('rmInhaltLabel').textContent = istMaterial ? 'Material' : 'Folgeaufgabe';
+  document.getElementById('rmInhaltLabel').textContent = istMaterial ? 'Material' : 'Folgeaufgabe (Alternativen mit | trennen)';
   document.getElementById('rmInhalt').placeholder = istMaterial ? 'z.B. Badreiniger' : 'z.B. Trockner starten';
   document.getElementById('rmVersatzWrap').style.display = istMaterial ? 'none' : '';
 
@@ -7524,6 +7562,7 @@ function init() {
   setupBackup();
   setupSyncPanel();
   ffPruefeCoreVersion();
+  migriereRegelWaeschestaender();
   setupStammdatenAnsicht();
   setupAufgabePerson();
   pruefeEinrichtungslink();
@@ -8212,7 +8251,7 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
 
 // ── FF-CORE: Anbindung von FamilyFlow ─────────────────────────
 ffApp.name = 'FamilyFlow';
-ffApp.version = '1.10.0';
+ffApp.version = '1.11.0';
 ffHooks.googleVerbunden = () => onGoogleConnected();
 ffHooks.statusGeaendert = () => { if (document.getElementById('sheetsStatus')) renderConnections(); };
 ffHooks.offeneNachreichen = () => { if (LS.get('ff_gegessen_offen', []).length) sendeGegessenWarteschlange(); };
@@ -9056,6 +9095,7 @@ registriereSyncBereich('regeln', {
   vonZeile: zeileZuRegel,
   titel: (r) => r.ausloeser,
   idPraefix: 'rg_',
+  nachAbgleich: () => migriereRegelWaeschestaender(),
 });
 
 function ladeRegelnVonSheets()    { return synchronisiereBereich('regeln'); }
@@ -9953,7 +9993,7 @@ function getKuehltrucheAlsVorschlagKandidaten(usedTitles) {
   const kuehltruhe = LS.get('ff_vorrat', []).filter(v => istGefrierschrank(v.lagerort) && v.angelegtAm);
   const heute = new Date(today());
   return kuehltruhe
-    .filter(k => !usedTitles.includes(k.title))
+    .filter(k => !usedTitles.includes(k.title) && !istKeineMahlzeit(k.title))
     .map(k => ({
       ...k,
       tags: k.tags || [],
