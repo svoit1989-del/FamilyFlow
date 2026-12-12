@@ -1,5 +1,11 @@
 # Changelog FamilyFlow
 
+## 1.13.0 – Wartung: außerplanmäßige Ereignisse
+- Neuer Knopf „+ Ereignis“ in der Wartung: erfasst, was nicht im Wartungsplan steht (Teil getauscht, etwas aufgefüllt, repariert …) mit Gerät, Art (Austausch/Auffüllen/Reparatur/Reinigung/Sonstiges), Was, Datum, Menge, Kosten und Notiz. Vorschläge für Gerät und frühere Ereignisse des Geräts (übernimmt auch die Art).
+- Passt ein Ereignis zu einer geplanten Aufgabe desselben Geräts (z. B. „Regeneriersalz nachgefüllt“ ↔ „Salz auffüllen“), zeigt die Maske das an und fragt beim Speichern, ob es als erledigte Wartung zählt. Dann startet Zähler bzw. nächste Fälligkeit ab dem Datum; ein nachgetragenes älteres Datum landet nur im Verlauf. Beim Löschen eines verknüpften Ereignisses wird gefragt, ob es auch aus dem Verlauf der Aufgabe entfernt werden soll.
+- Je Gerät ein aufklappbarer „Geräte-Verlauf“: Ereignisse und erledigte Plan-Wartungen zusammen, neueste zuerst, mit Kostensumme; Ereignis antippen → bearbeiten. Geräte ganz ohne Plan-Aufgaben erscheinen ebenfalls (auch im Gerätefilter).
+- Synchronisiert über den neuen Tab „Protokoll“ im Wartung-Sheet (wird automatisch angelegt; Spalten ID, Datum, Gerät, Art, Was, Menge, Kosten, Notiz, WartungID, ZuletztGeändert).
+
 ## 1.12.1 – Fix: Wäsche-Kette mit eigenen Regeln
 - Umstellung der Wäsche-Regeln erkennt die Regeln jetzt am Inhalt statt an der ID (Regeln aus dem Sheet haben andere IDs/Texte, z. B. „Wäsche aufhängen“). Auslöser für zusammenlegen/aufräumen = die tatsächlichen Alternativen der Trockner-Regel, Versatz 0.
 - Kette: Eine Regel greift innerhalb einer Kette nicht erneut (bei breitem Auslöser wie „wäsche“ erschien sonst „Trockner starten“ als Folge von „Wäsche aufhängen“).

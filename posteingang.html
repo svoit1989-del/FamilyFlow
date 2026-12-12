@@ -673,7 +673,7 @@ async function ermittleTabNameIntern(spreadsheetId, bevorzugt, exakt = false) {
   _tabNameCache[cacheKey] = rueckfall;
   return rueckfall;
 }
-const TABS_NUR_EXAKT = ['Regeln', 'Gegessen'];
+const TABS_NUR_EXAKT = ['Regeln', 'Gegessen', 'Protokoll'];
 async function legeSheetTabAn(spreadsheetId, titel) {
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`;
   const res = await fetch(url, {
