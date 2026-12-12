@@ -4302,6 +4302,23 @@ const DEFAULT_REGELN = [
 const REGEL_AUSLOESE_FENSTER_TAGE = 7;  // nur kürzlich abgehakte Auslöser zählen
 const MATERIAL_VORLAUF_TAGE = 3;        // Material für Aufgaben bis so viele Tage im Voraus prüfen
 
+// Wann wurde eine virtuelle Aufgabe (Folge-/Auftau-Aufgabe) abgehakt?
+// ff_regel_erledigt_am = { id: 'JJJJ-MM-TT' }. Heute Abgehaktes bleibt unter
+// „Erledigt heute“ sichtbar – auch wenn die Aufgabe schon vorher fällig war.
+function regelHeuteAbgehakt(id) {
+  return LS.get('ff_regel_erledigt_am', {})[id] === today();
+}
+function setzeRegelErledigt(id, erledigt) {
+  const ids = new Set(LS.get('ff_regel_erledigt', []));
+  const am = LS.get('ff_regel_erledigt_am', {});
+  if (erledigt) { ids.add(id); am[id] = today(); } else { ids.delete(id); delete am[id]; }
+  // Alte Zeitstempel aufräumen (die Regeln greifen nur wenige Tage)
+  const grenze = datumPlusTage(today(), -30);
+  Object.keys(am).forEach(k => { if (am[k] < grenze) delete am[k]; });
+  LS.set('ff_regel_erledigt', Array.from(ids));
+  LS.set('ff_regel_erledigt_am', am);
+}
+
 function regelOptionen(inhalt) {
   return String(inhalt || '').split('|').map(s => s.trim()).filter(Boolean);
 }
@@ -4414,7 +4431,8 @@ function getFolgeaufgabenFuerHeute() {
       const basisId = `regel-${r.id}-${a.id}`;
       const ids = optionen.map((_, i) => (i === 0 ? basisId : `${basisId}-alt${i}`));
       const gewaehlt = ids.find(id => bereitsErledigt.has(id));
-      if (gewaehlt && faellig !== heute) return; // erledigte nur am Fälligkeitstag noch zeigen
+      // Erledigte nur am Fälligkeitstag oder am Tag des Abhakens zeigen
+      if (gewaehlt && faellig !== heute && !regelHeuteAbgehakt(gewaehlt)) return;
 
       optionen.forEach((titel, i) => {
         if (gewaehlt && ids[i] !== gewaehlt) return; // andere Möglichkeit gewählt
@@ -4653,10 +4671,8 @@ function renderAufgaben() {
   list.querySelectorAll('.aufgabe-check[data-regel-id]').forEach(el => {
     el.addEventListener('click', () => {
       const id = el.dataset.regelId;
-      const erledigt = new Set(LS.get('ff_regel_erledigt', []));
       // Umschalten: nochmal tippen hebt das Abhaken wieder auf
-      if (erledigt.has(id)) erledigt.delete(id); else erledigt.add(id);
-      LS.set('ff_regel_erledigt', Array.from(erledigt));
+      setzeRegelErledigt(id, !LS.get('ff_regel_erledigt', []).includes(id));
       renderAufgaben();
     });
   });
@@ -8251,7 +8267,7 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
 
 // ── FF-CORE: Anbindung von FamilyFlow ─────────────────────────
 ffApp.name = 'FamilyFlow';
-ffApp.version = '1.11.0';
+ffApp.version = '1.11.1';
 ffHooks.googleVerbunden = () => onGoogleConnected();
 ffHooks.statusGeaendert = () => { if (document.getElementById('sheetsStatus')) renderConnections(); };
 ffHooks.offeneNachreichen = () => { if (LS.get('ff_gegessen_offen', []).length) sendeGegessenWarteschlange(); };
@@ -9612,7 +9628,7 @@ function getAuftauAufgaben() {
 
         const id = `auftauen|${essensDatum}|${entry.id || normKey(entry.title)}`;
         const istErledigt = erledigt.has(id);
-        if (istErledigt && auftauDatum !== heute) return; // erledigte nur am Auftautag zeigen
+        if (istErledigt && auftauDatum !== heute && !regelHeuteAbgehakt(id)) return; // erledigte nur am Auftautag bzw. Abhaktag zeigen
 
         const wann = essensDatum === heute ? 'heute' : essensDatum === morgen ? 'morgen' : tag;
         aufgaben.push({

@@ -1,5 +1,8 @@
 # Changelog FamilyFlow
 
+## 1.11.1 – Fix: abgehakte Folgeaufgabe verschwand
+- War „Wäsche waschen“ an einem früheren Tag erledigt, verschwand „Trockner starten“ nach dem Abhaken komplett statt unter „Erledigt heute“ zu landen (dort ließ es sich auch nicht mehr aufheben). Der Abhaktag wird jetzt gemerkt (`ff_regel_erledigt_am`); gilt auch für Auftau-Aufgaben.
+
 ## 1.11.0 – Essensvorschläge ohne Beeren, Wäscheständer als Alternative
 - Beeren (Beerenmischung, Blaubeeren, Erdbeeren, Himbeeren …) gehören ins Müsli und werden nicht mehr als Essen oder schnelle Alternative vorgeschlagen (`KEINE_MAHLZEIT_BEGRIFFE`).
 - Folgeaufgaben können Alternativen haben (Inhalt mit „|“ trennen). „Wäsche waschen“ → „Trockner starten“ oder „Wäsche auf den Wäscheständer hängen“; wird eine abgehakt, verschwindet die andere. Gespeicherte Standardregel wird einmalig ergänzt.
