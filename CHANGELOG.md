@@ -1,5 +1,10 @@
 # Changelog FamilyFlow
 
+## 1.12.0 – Folgeaufgaben als Kette
+- Abgehakte Folgeaufgaben lösen selbst Regeln aus: Wäsche waschen → Trockner starten / Wäscheständer → Wäsche zusammenlegen + Wäsche aufräumen (direkt nach dem Abhaken).
+- Auslöser können Alternativen haben („trockner starten | wäscheständer“); Regelliste zeigt „Wenn „A“ oder „B“ erledigt“.
+- Gespeicherte Standardregeln „zusammenlegen/aufräumen“ werden einmalig umgestellt (bisher: Tag nach dem Waschen).
+
 ## 1.11.1 – Fix: abgehakte Folgeaufgabe verschwand
 - War „Wäsche waschen“ an einem früheren Tag erledigt, verschwand „Trockner starten“ nach dem Abhaken komplett statt unter „Erledigt heute“ zu landen (dort ließ es sich auch nicht mehr aufheben). Der Abhaktag wird jetzt gemerkt (`ff_regel_erledigt_am`); gilt auch für Auftau-Aufgaben.
 

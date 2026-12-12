@@ -2215,7 +2215,7 @@ select.modal-input { background: #fff; }
     <div class="modal-overlay" id="regelModal">
       <div class="modal-box">
         <div class="modal-title" id="regelModalTitel">Regel anlegen</div>
-        <label class="modal-label">Auslöser (Wörter im Aufgabentitel)</label>
+        <label class="modal-label">Auslöser (Wörter im Aufgabentitel, Alternativen mit | trennen)</label>
         <input class="modal-input" id="rmAusloeser" autocomplete="off" placeholder="z.B. wäsche waschen" />
         <div class="vorschlag-chips" id="rmAusloeserChips"></div>
         <label class="modal-label">Typ</label>
@@ -4291,11 +4291,14 @@ function checkBrotvorratKnapp() {
 // Folgeaufgabe mit Alternativen: Inhalt mit „|“ trennen („Trockner starten |
 // Wäsche auf den Wäscheständer hängen“). Beide erscheinen; wird eine
 // abgehakt, verschwindet die andere.
+// Ketten: Auch abgehakte Folgeaufgaben lösen Regeln aus (Wäsche waschen →
+// Trockner/Wäscheständer → zusammenlegen + aufräumen). Auslöser mit „|“ =
+// eine der Wortgruppen genügt („trockner starten | wäscheständer“).
 // Auslöser: alle Wörter müssen im Aufgabentitel vorkommen (Groß-/Klein egal).
 const DEFAULT_REGELN = [
   { id: 'rg_w1', ausloeser: 'wäsche waschen', typ: 'folge', inhalt: 'Trockner starten | Wäsche auf den Wäscheständer hängen', versatz: 0 },
-  { id: 'rg_w2', ausloeser: 'wäsche waschen', typ: 'folge', inhalt: 'Wäsche zusammenlegen', versatz: 1 },
-  { id: 'rg_w3', ausloeser: 'wäsche waschen', typ: 'folge', inhalt: 'Wäsche aufräumen',     versatz: 1 },
+  { id: 'rg_w2', ausloeser: 'trockner starten | wäscheständer', typ: 'folge', inhalt: 'Wäsche zusammenlegen', versatz: 0 },
+  { id: 'rg_w3', ausloeser: 'trockner starten | wäscheständer', typ: 'folge', inhalt: 'Wäsche aufräumen',     versatz: 0 },
   { id: 'rg_b1', ausloeser: 'bad putzen',     typ: 'material', inhalt: 'Badreiniger',       versatz: null },
   { id: 'rg_b2', ausloeser: 'bad putzen',     typ: 'material', inhalt: 'Schwamm',           versatz: null },
 ];
@@ -4337,6 +4340,27 @@ function migriereRegelWaeschestaender() {
   ffLog('info', 'regeln', 'Regel „Wäsche waschen“: Alternative Wäscheständer ergänzt.');
 }
 
+// Einmalig je Gerät: „Wäsche zusammenlegen/aufräumen“ folgen nicht mehr am
+// Tag nach dem Waschen, sondern direkt auf Trockner bzw. Wäscheständer.
+function migriereRegelWaescheKette() {
+  if (LS.get('ff_mig_waesche_kette', false)) return;
+  const regeln = LS.get('ff_regeln', null);
+  if (!regeln) return; // Standardregeln enthalten die Kette schon
+  LS.set('ff_mig_waesche_kette', true);
+  let geaendert = false;
+  regeln.forEach(r => {
+    if (['rg_w2', 'rg_w3'].includes(r.id) && r.typ === 'folge' && normKey(r.ausloeser) === 'wäsche waschen') {
+      r.ausloeser = 'trockner starten | wäscheständer';
+      r.versatz = 0;
+      geaendert = true;
+    }
+  });
+  if (!geaendert) return;
+  LS.set('ff_regeln', regeln);
+  meldeAenderung('regeln');
+  ffLog('info', 'regeln', 'Regeln „Wäsche zusammenlegen/aufräumen“ folgen jetzt auf Trockner bzw. Wäscheständer.');
+}
+
 function getRegeln() {
   return LS.get('ff_regeln', null) ?? DEFAULT_REGELN;
 }
@@ -4344,6 +4368,10 @@ function schluesselwoerterVon(ausloeser) {
   return (ausloeser || '').toLowerCase().split(/[\s,+]+/).filter(Boolean);
 }
 // Prüft, ob ein Aufgaben-Titel alle Schlüsselwörter enthält (Groß-/Klein egal).
+// Auslöser „A | B“: Titel passt, wenn er alle Wörter von A ODER von B enthält
+function passtZuAusloeser(titel, ausloeser) {
+  return String(ausloeser || '').split('|').some(teil => titelPasstZuRegel(titel, schluesselwoerterVon(teil)));
+}
 function titelPasstZuRegel(titel, schluesselwoerter) {
   const t = (titel || '').toLowerCase();
   return schluesselwoerter.length > 0 && schluesselwoerter.every(w => t.includes(w.toLowerCase()));
@@ -4377,7 +4405,7 @@ function aktualisiereMaterialEinkauf() {
   const benoetigt = new Map(); // key -> { title, fuer: [Aufgaben] }
   anstehend.forEach(a => {
     materialRegeln.forEach(r => {
-      if (!titelPasstZuRegel(a.title, schluesselwoerterVon(r.ausloeser))) return;
+      if (!passtZuAusloeser(a.title, r.ausloeser)) return;
       const m = r.inhalt.trim();
       const key = normKey(m);
       if (istMaterialImVorrat(m)) return;      // vorhanden -> nichts tun
@@ -4413,43 +4441,57 @@ function getFolgeaufgabenFuerHeute() {
   grenze.setDate(grenze.getDate() - REGEL_AUSLOESE_FENSTER_TAGE);
   const grenzeStr = toLocalDateStr(grenze);
 
-  const ausloeser = state.aufgaben.filter(a => a.done && a.erledigtAm && a.erledigtAm >= grenzeStr);
   const folgeRegeln = getRegeln().filter(r => r.typ === 'folge' && r.inhalt);
   const bereitsErledigt = new Set(LS.get('ff_regel_erledigt', []));
+  const erledigtAm = LS.get('ff_regel_erledigt_am', {});
 
   const folgeaufgaben = [];
-  ausloeser.forEach(a => {
-    folgeRegeln.forEach(r => {
-      if (!titelPasstZuRegel(a.title, schluesselwoerterVon(r.ausloeser))) return;
-      const f = new Date(a.erledigtAm);
-      f.setDate(f.getDate() + (parseInt(r.versatz, 10) || 0));
-      const faellig = toLocalDateStr(f);
-      if (faellig > heute) return; // noch nicht dran
+  // Auslöser: echte erledigte Aufgaben, danach abgehakte Folgeaufgaben (Kette)
+  let ausloeser = state.aufgaben.filter(a => a.done && a.erledigtAm && a.erledigtAm >= grenzeStr);
+  const gesehen = new Set();
+  for (let stufe = 0; stufe < 5 && ausloeser.length; stufe++) {
+    const naechste = [];
+    ausloeser.forEach(a => {
+      if (gesehen.has(a.id)) return;
+      gesehen.add(a.id);
+      folgeRegeln.forEach(r => {
+        if (!passtZuAusloeser(a.title, r.ausloeser)) return;
+        const f = new Date(a.erledigtAm);
+        f.setDate(f.getDate() + (parseInt(r.versatz, 10) || 0));
+        const faellig = toLocalDateStr(f);
+        if (faellig > heute) return; // noch nicht dran
 
-      // Alternativen („A | B“): erste behält die bisherige ID
-      const optionen = regelOptionen(r.inhalt);
-      const basisId = `regel-${r.id}-${a.id}`;
-      const ids = optionen.map((_, i) => (i === 0 ? basisId : `${basisId}-alt${i}`));
-      const gewaehlt = ids.find(id => bereitsErledigt.has(id));
-      // Erledigte nur am Fälligkeitstag oder am Tag des Abhakens zeigen
-      if (gewaehlt && faellig !== heute && !regelHeuteAbgehakt(gewaehlt)) return;
+        // Alternativen („A | B“): erste behält die bisherige ID
+        const optionen = regelOptionen(r.inhalt);
+        const basisId = `regel-${r.id}-${a.id}`;
+        const ids = optionen.map((_, i) => (i === 0 ? basisId : `${basisId}-alt${i}`));
+        const gewaehlt = ids.find(id => bereitsErledigt.has(id));
+        if (gewaehlt) {
+          // Abgehakt → löst selbst Folgeaufgaben aus (ab dem Abhaktag)
+          const am = erledigtAm[gewaehlt] || faellig;
+          if (am >= grenzeStr) naechste.push({ id: gewaehlt, title: optionen[ids.indexOf(gewaehlt)], erledigtAm: am });
+        }
+        // Erledigte nur am Fälligkeitstag oder am Tag des Abhakens zeigen
+        if (gewaehlt && faellig !== heute && !regelHeuteAbgehakt(gewaehlt)) return;
 
-      optionen.forEach((titel, i) => {
-        if (gewaehlt && ids[i] !== gewaehlt) return; // andere Möglichkeit gewählt
-        const andere = optionen.filter((_, j) => j !== i);
-        folgeaufgaben.push({
-          id: ids[i],
-          title: titel,
-          duration: 0,
-          done: ids[i] === gewaehlt,
-          virtuell: true,
-          regelBasiert: true,
-          date: faellig,
-          subtitle: `Folge von "${a.title}"${andere.length && !gewaehlt ? ` · oder: ${andere.join(' / ')}` : ''}`,
+        optionen.forEach((titel, i) => {
+          if (gewaehlt && ids[i] !== gewaehlt) return; // andere Möglichkeit gewählt
+          const andere = optionen.filter((_, j) => j !== i);
+          folgeaufgaben.push({
+            id: ids[i],
+            title: titel,
+            duration: 0,
+            done: ids[i] === gewaehlt,
+            virtuell: true,
+            regelBasiert: true,
+            date: faellig,
+            subtitle: `Folge von "${a.title}"${andere.length && !gewaehlt ? ` · oder: ${andere.join(' / ')}` : ''}`,
+          });
         });
       });
     });
-  });
+    ausloeser = naechste;
+  }
 
   return folgeaufgaben;
 }
@@ -6475,7 +6517,7 @@ function renderRegeln() {
         </div>`;
       return `
         <div class="regel-gruppe">
-          <div class="regel-ausloeser">Wenn „${g.titel}" erledigt</div>
+          <div class="regel-ausloeser">Wenn ${String(g.titel).split('|').map(t => `„${escHtml(t.trim())}"`).join(' oder ')} erledigt</div>
           ${folge.map(r => zeile(r, '→ ' + regelOptionen(r.inhalt).map(escHtml).join(' <i>oder</i> '), VERSATZ_TEXT(r.versatz))).join('')}
           ${material.map(r => zeile(r, '🛒 ' + r.inhalt, 'Material')).join('')}
         </div>`;
@@ -7579,6 +7621,7 @@ function init() {
   setupSyncPanel();
   ffPruefeCoreVersion();
   migriereRegelWaeschestaender();
+  migriereRegelWaescheKette();
   setupStammdatenAnsicht();
   setupAufgabePerson();
   pruefeEinrichtungslink();
@@ -8267,7 +8310,7 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
 
 // ── FF-CORE: Anbindung von FamilyFlow ─────────────────────────
 ffApp.name = 'FamilyFlow';
-ffApp.version = '1.11.1';
+ffApp.version = '1.12.0';
 ffHooks.googleVerbunden = () => onGoogleConnected();
 ffHooks.statusGeaendert = () => { if (document.getElementById('sheetsStatus')) renderConnections(); };
 ffHooks.offeneNachreichen = () => { if (LS.get('ff_gegessen_offen', []).length) sendeGegessenWarteschlange(); };
@@ -9111,7 +9154,7 @@ registriereSyncBereich('regeln', {
   vonZeile: zeileZuRegel,
   titel: (r) => r.ausloeser,
   idPraefix: 'rg_',
-  nachAbgleich: () => migriereRegelWaeschestaender(),
+  nachAbgleich: () => { migriereRegelWaeschestaender(); migriereRegelWaescheKette(); },
 });
 
 function ladeRegelnVonSheets()    { return synchronisiereBereich('regeln'); }
