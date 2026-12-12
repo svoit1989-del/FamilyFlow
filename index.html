@@ -4340,25 +4340,40 @@ function migriereRegelWaeschestaender() {
   ffLog('info', 'regeln', 'Regel „Wäsche waschen“: Alternative Wäscheständer ergänzt.');
 }
 
-// Einmalig je Gerät: „Wäsche zusammenlegen/aufräumen“ folgen nicht mehr am
-// Tag nach dem Waschen, sondern direkt auf Trockner bzw. Wäscheständer.
+// Einmalig je Gerät: „Wäsche zusammenlegen/aufräumen“ folgen direkt auf
+// Trockner bzw. Wäscheständer (statt am Tag nach dem Waschen). Erkennt die
+// Regeln am Inhalt, nicht an der ID – Regeln aus dem Sheet können andere IDs
+// und Texte haben. Der Auslöser wird aus den tatsächlichen Alternativen der
+// Trockner-Regel gebildet (z. B. „trockner starten | wäsche aufhängen“).
 function migriereRegelWaescheKette() {
-  if (LS.get('ff_mig_waesche_kette', false)) return;
+  if (LS.get('ff_mig_waesche_kette2', false)) return;
   const regeln = LS.get('ff_regeln', null);
   if (!regeln) return; // Standardregeln enthalten die Kette schon
-  LS.set('ff_mig_waesche_kette', true);
+  LS.set('ff_mig_waesche_kette2', true);
+  const folge = regeln.filter(r => r.typ === 'folge');
+  const trockner = folge.find(r => regelOptionen(r.inhalt).some(o => /trockner/i.test(o)));
+  if (!trockner) return;
   let geaendert = false;
-  regeln.forEach(r => {
-    if (['rg_w2', 'rg_w3'].includes(r.id) && r.typ === 'folge' && normKey(r.ausloeser) === 'wäsche waschen') {
-      r.ausloeser = 'trockner starten | wäscheständer';
-      r.versatz = 0;
-      geaendert = true;
-    }
+  if (regelOptionen(trockner.inhalt).length < 2) {
+    trockner.inhalt = `${trockner.inhalt.trim()} | Wäsche auf den Wäscheständer hängen`;
+    geaendert = true;
+  }
+  const ausl = regelOptionen(trockner.inhalt).map(o => o.toLowerCase()).join(' | ');
+  folge.forEach(r => {
+    if (r === trockner) return;
+    if (!/zusammenlegen|aufräumen|wegräumen/i.test(r.inhalt)) return;
+    // nur die bisherigen Auslöser umstellen (eigene Regeln bleiben unberührt)
+    const bisher = normKey(r.ausloeser);
+    if (bisher !== normKey(trockner.ausloeser) && bisher !== 'trockner starten | wäscheständer') return;
+    if (bisher === ausl && (parseInt(r.versatz, 10) || 0) === 0) return;
+    r.ausloeser = ausl;
+    r.versatz = 0;
+    geaendert = true;
   });
   if (!geaendert) return;
   LS.set('ff_regeln', regeln);
   meldeAenderung('regeln');
-  ffLog('info', 'regeln', 'Regeln „Wäsche zusammenlegen/aufräumen“ folgen jetzt auf Trockner bzw. Wäscheständer.');
+  ffLog('info', 'regeln', 'Wäsche-Regeln umgestellt: zusammenlegen/aufräumen folgen direkt auf Trockner oder Wäscheständer.');
 }
 
 function getRegeln() {
@@ -4455,6 +4470,9 @@ function getFolgeaufgabenFuerHeute() {
       if (gesehen.has(a.id)) return;
       gesehen.add(a.id);
       folgeRegeln.forEach(r => {
+        // Eine Regel, die schon in dieser Kette vorkam, greift nicht noch einmal
+        // (sonst: „Wäsche aufhängen“ → wieder „Trockner starten“)
+        if ((a.kette || []).includes(r.id)) return;
         if (!passtZuAusloeser(a.title, r.ausloeser)) return;
         const f = new Date(a.erledigtAm);
         f.setDate(f.getDate() + (parseInt(r.versatz, 10) || 0));
@@ -4469,7 +4487,7 @@ function getFolgeaufgabenFuerHeute() {
         if (gewaehlt) {
           // Abgehakt → löst selbst Folgeaufgaben aus (ab dem Abhaktag)
           const am = erledigtAm[gewaehlt] || faellig;
-          if (am >= grenzeStr) naechste.push({ id: gewaehlt, title: optionen[ids.indexOf(gewaehlt)], erledigtAm: am });
+          if (am >= grenzeStr) naechste.push({ id: gewaehlt, title: optionen[ids.indexOf(gewaehlt)], erledigtAm: am, kette: [...(a.kette || []), r.id] });
         }
         // Erledigte nur am Fälligkeitstag oder am Tag des Abhakens zeigen
         if (gewaehlt && faellig !== heute && !regelHeuteAbgehakt(gewaehlt)) return;
@@ -8310,7 +8328,7 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
 
 // ── FF-CORE: Anbindung von FamilyFlow ─────────────────────────
 ffApp.name = 'FamilyFlow';
-ffApp.version = '1.12.0';
+ffApp.version = '1.12.1';
 ffHooks.googleVerbunden = () => onGoogleConnected();
 ffHooks.statusGeaendert = () => { if (document.getElementById('sheetsStatus')) renderConnections(); };
 ffHooks.offeneNachreichen = () => { if (LS.get('ff_gegessen_offen', []).length) sendeGegessenWarteschlange(); };

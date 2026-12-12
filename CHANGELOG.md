@@ -1,5 +1,9 @@
 # Changelog FamilyFlow
 
+## 1.12.1 – Fix: Wäsche-Kette mit eigenen Regeln
+- Umstellung der Wäsche-Regeln erkennt die Regeln jetzt am Inhalt statt an der ID (Regeln aus dem Sheet haben andere IDs/Texte, z. B. „Wäsche aufhängen“). Auslöser für zusammenlegen/aufräumen = die tatsächlichen Alternativen der Trockner-Regel, Versatz 0.
+- Kette: Eine Regel greift innerhalb einer Kette nicht erneut (bei breitem Auslöser wie „wäsche“ erschien sonst „Trockner starten“ als Folge von „Wäsche aufhängen“).
+
 ## 1.12.0 – Folgeaufgaben als Kette
 - Abgehakte Folgeaufgaben lösen selbst Regeln aus: Wäsche waschen → Trockner starten / Wäscheständer → Wäsche zusammenlegen + Wäsche aufräumen (direkt nach dem Abhaken).
 - Auslöser können Alternativen haben („trockner starten | wäscheständer“); Regelliste zeigt „Wenn „A“ oder „B“ erledigt“.
