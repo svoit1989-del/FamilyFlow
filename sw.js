@@ -7,7 +7,7 @@
    ersten Foto vom CDN (feste Versionen) und liegen dann dauerhaft in
    OCR_CACHE – der wird beim Aktivieren NICHT gelöscht, damit nach einem
    App-Update nicht erneut ~5 MB geladen werden müssen. */
-const CACHE_NAME = 'familyflow-v4';
+const CACHE_NAME = 'familyflow-v5';
 const OCR_CACHE = 'familyflow-ocr-v1';
 const PRECACHE = ['./', './index.html', './posteingang.html', './manifest.webmanifest', './icon-192.png', './icon-512.png',
   './vendor/tesseract/tesseract.min.js', './vendor/tesseract/worker.min.js'];

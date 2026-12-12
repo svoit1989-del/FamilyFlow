@@ -322,9 +322,8 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
     <section class="view" id="view-einstellungen">
       <div class="view-header">Einstellungen</div>
       <div class="card">
-        <div class="card-label">Google</div>
-        <div class="pe-status-zeile"><span id="peGoogleStatus">–</span>
-          <button type="button" class="connect-btn" id="peGoogleBtn">Verbinden</button></div>
+        <div class="card-label">Google-Verbindung</div>
+        <div id="peGoogleVerbindung"></div>
       </div>
       <div class="card" id="peSheetKarte">
         <div class="card-label">Posteingang-Sheet</div>
@@ -410,9 +409,8 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
     </div>
   </div>
 
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script>
-/* ===== FF-CORE v1.5 · SEKTION: Basis ===== */
+/* ===== FF-CORE v2.0 · SEKTION: Basis ===== */
 // ══════════════════════════════════════════════════════════════
 // FF-CORE: gemeinsamer Kern von FamilyFlow (index.html) und Posteingang
 // (posteingang.html). Dieser <script>-Block ist in BEIDEN Dateien
@@ -424,7 +422,7 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
 //  • Die App stellt showToast(text, ms) bereit.
 //  • Die App setzt ffApp.name / ffApp.version.
 //  • Die App hängt sich über ffHooks ein (alle optional):
-//      googleVerbunden()                 – nach erfolgreicher Google-Anmeldung
+//      googleVerbunden()                 – nach erfolgreichem Test der Google-Verbindung
 //      statusGeaendert()                 – Verbindungsanzeige auffrischen
 //      offeneNachreichen()               – zusätzliche eigene Warteschlangen senden
 //      zusatzOffen() → {name:true}       – zusätzliche offene Bereiche
@@ -432,7 +430,7 @@ details.pe-roh summary { font-size: 0.8rem; font-weight: 700; color: var(--muted
 //      allesSynchronisieren()            – "Jetzt synchronisieren" (sonst alle Bereiche)
 //      nachSyncAnzeigen()                – Ansichten nach "Jetzt synchronisieren"
 //      nachStammdatenAbgleich(tab, items)– nach Abgleich eines Stammdaten-Tabs
-const FF_CORE_VERSION = '1.5';
+const FF_CORE_VERSION = '2.0';
 const ffApp = { name: 'App', version: '' };
 const ffHooks = {};
 function ffVersionText() {
@@ -475,112 +473,182 @@ function extrahiereSheetId(raw) {
   const m = t.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
   return m ? m[1] : t;
 }
-// Google Client-ID ist öffentlich und darf im Code stehen (OAuth-Standard).
-const GOOGLE_CLIENT_ID = '936464755463-i9a3gjjmn6pdfn1eu85tqhv8nvos2njn.apps.googleusercontent.com';
-const GOOGLE_SCOPES = [
-  'https://www.googleapis.com/auth/calendar.readonly',
-  'https://www.googleapis.com/auth/calendar.events', // Termine anlegen (Posteingang) – nur Ereignisse, keine Kalender-Einstellungen
-  'https://www.googleapis.com/auth/tasks', // Vollzugriff (nicht nur readonly) -- nötig fürs Zurückschreiben beim Abhaken
-  'https://www.googleapis.com/auth/spreadsheets', // Vorrat + Wartung werden über Google Sheets synchronisiert
-].join(' ');
-// Zusätzliche Rechte, die nur bei Bedarf angefragt werden (z. B. Drive für
-// Belege im Posteingang). Wer sie nie aktiviert, muss nicht neu zustimmen.
-// ff_scope_extra merkt sich, was erteilt wurde – stille Erneuerungen fragen
-// dann dieselben Rechte an.
-function ffScopes() {
-  return [GOOGLE_SCOPES, ...LS.get('ff_scope_extra', [])].join(' ');
+/* ----- FF-CORE · Google-Verbindung (api) ----- */
+// Alle Google-Zugriffe (Kalender, Tasks, Sheets, Drive) laufen über eine
+// Google-Apps-Script-Web-App, die als Konto des Besitzers läuft
+// (apps-script/Code.gs). Keine Anmeldung im Browser, kein Token, das nach
+// einer Stunde abläuft. Web-App-URL und Schlüssel stehen NUR in localStorage
+// (ff_api) – nie im Code (das Repo ist öffentlich) und nicht im Backup.
+//   api(aktion, daten) → daten der Antwort; wirft Error mit
+//     .status  (HTTP-Status von Google bzw. 401 = Schlüssel falsch)
+//     .offline (keine Verbindung / nicht eingerichtet → später nachholen)
+const FF_API_TIMEOUT_MS = 60000;
+const FF_API_URL_MUSTER = /^https:\/\/script\.google\.com\/(?:a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/;
+function apiConfig() {
+  const c = LS.get('ff_api', null);
+  return c && c.url && c.schluessel ? c : null;
 }
-let googleTokenClient = null;
-let googleAccessToken = LS.get('ff_google_token', null); // { token, expiresAt }
-function isGoogleConnected() {
-  return googleAccessToken && googleAccessToken.expiresAt > Date.now();
+function apiConfigSpeichern(url, schluessel) {
+  url = String(url || '').trim();
+  schluessel = String(schluessel || '').trim();
+  if (!url && !schluessel) { localStorage.removeItem('ff_api'); localStorage.removeItem('ff_api_status'); return null; }
+  if (!FF_API_URL_MUSTER.test(url)) throw new Error('Die Web-App-URL muss so aussehen: https://script.google.com/macros/s/…/exec');
+  if (schluessel.length < 16) throw new Error('Der Schlüssel ist zu kurz (mind. 16 Zeichen).');
+  LS.set('ff_api', { url, schluessel });
+  localStorage.removeItem('ff_api_status');
+  return apiConfig();
 }
-function initGoogleAuth() {
-  if (!window.google || !window.google.accounts) {
-    console.warn('Google Identity Script noch nicht geladen.');
-    return;
+// Ist die Google-Verbindung eingerichtet? (ersetzt die frühere Anmeldung)
+function googleBereit() { return !!apiConfig(); }
+
+function apiStatusSetzen(teil) {
+  LS.set('ff_api_status', { ...LS.get('ff_api_status', {}), ...teil });
+}
+// Verbindungsfehler (nicht erreichbar, Schlüssel falsch, falsch bereitgestellt):
+// sichtbar machen – Fehlerlog + Hinweis, höchstens einmal je Minute.
+let _apiLetzterHinweis = { text: '', zeit: 0 };
+function apiVerbindungsFehler(grund, { offline = false, status = 0 } = {}) {
+  const text = `Google-Verbindung fehlgeschlagen: ${grund}`;
+  const e = new Error(text);
+  e.offline = offline;
+  e.status = status;
+  e.verbindung = true;
+  apiStatusSetzen({ fehler: text, fehlerZeit: new Date().toISOString() });
+  const jetzt = Date.now();
+  if (_apiLetzterHinweis.text !== text || jetzt - _apiLetzterHinweis.zeit > 60000) {
+    _apiLetzterHinweis = { text, zeit: jetzt };
+    ffLog(offline && navigator.onLine === false ? 'info' : 'fehler', 'google', text);
+    if (!_ffSeiteVerlassen) showToast(navigator.onLine === false ? 'Offline – Änderungen werden später übertragen.' : text, 6000);
   }
-  googleTokenClient = google.accounts.oauth2.initTokenClient({
-    client_id: GOOGLE_CLIENT_ID,
-    scope: GOOGLE_SCOPES,
-    callback: (resp) => {
-      // Stille Erneuerung (stelleGoogleTokenSicher) wartet auf dieses Ergebnis
-      const warter = _tokenErneuerungWarter;
-      _tokenErneuerungWarter = null;
+  renderConnectionsSicher();
+  return e;
+}
 
-      if (resp.error) {
-        console.error('Google Auth Fehler:', resp);
-        if (warter) { warter(false); return; }
-        showToast('Google-Anmeldung fehlgeschlagen.');
-        return;
-      }
-      // Abgelehnte Zusatzrechte nicht weiter anfragen (sonst scheitert jede stille Erneuerung)
-      const erteilt = String(resp.scope || '').split(/\s+/);
-      const extra = LS.get('ff_scope_extra', []);
-      if (resp.scope && extra.some(x => !erteilt.includes(x))) LS.set('ff_scope_extra', extra.filter(x => erteilt.includes(x)));
-      googleAccessToken = {
-        token: resp.access_token,
-        expiresAt: Date.now() + (resp.expires_in * 1000) - 60000,
-        scope: resp.scope || '', // tatsächlich erteilte Rechte (Nutzer kann einzelne abwählen)
-      };
-      LS.set('ff_google_token', googleAccessToken);
-      if (warter) { warter(true); renderConnectionsSicher(); return; }
-      ffHooks.googleVerbunden?.();
-    },
-    error_callback: () => {
-      // z.B. Popup blockiert/geschlossen -> wartende Erneuerung beenden
-      const warter = _tokenErneuerungWarter;
-      _tokenErneuerungWarter = null;
-      if (warter) warter(false);
-    },
+async function api(aktion, daten = {}) {
+  const c = apiConfig();
+  if (!c) {
+    const e = new Error('Google-Verbindung ist nicht eingerichtet (Einstellungen → Google-Verbindung).');
+    e.offline = true;
+    e.nichtEingerichtet = true;
+    throw e;
+  }
+  const abbruch = new AbortController();
+  const uhr = setTimeout(() => abbruch.abort(), FF_API_TIMEOUT_MS);
+  let res, text = '';
+  try {
+    // text/plain: keine CORS-Vorabanfrage (die Apps Script nicht beantwortet)
+    res = await fetch(c.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ schluessel: c.schluessel, aktion, daten }),
+      signal: abbruch.signal,
+      cache: 'no-store',
+    });
+    text = await res.text();
+  } catch (err) {
+    throw apiVerbindungsFehler(err.name === 'AbortError' ? 'Zeitüberschreitung' : 'Server nicht erreichbar', { offline: true });
+  } finally {
+    clearTimeout(uhr);
+  }
+  let json = null;
+  try { json = JSON.parse(text); } catch (_) { json = null; }
+  if (!json || typeof json.ok !== 'boolean') {
+    throw apiVerbindungsFehler(res.ok
+      ? 'unerwartete Antwort – ist die Web-App mit Zugriff „Jeder“ bereitgestellt und die URL vollständig?'
+      : `HTTP ${res.status}`, { status: res.status });
+  }
+  if (!json.ok) {
+    if (json.status === 401 || /SCHLUESSEL/.test(json.fehler || '')) throw apiVerbindungsFehler(json.fehler, { status: json.status });
+    const e = new Error(json.fehler || 'Unbekannter Fehler im Google-Backend');
+    e.status = json.status || 500;
+    throw e;
+  }
+  const st = LS.get('ff_api_status', {});
+  if (st.fehler || !st.ok || Date.now() - Date.parse(st.ok) > 60000) {
+    apiStatusSetzen({ ok: new Date().toISOString(), fehler: '' });
+    if (st.fehler) renderConnectionsSicher();
+  }
+  return json.daten;
+}
+
+// Blob → Base64 (für drive.hochladen)
+function ffBlobAlsBase64(blob) {
+  return new Promise((ok, fehler) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(',')[1] || '');
+    r.onerror = () => fehler(r.error || new Error('Datei konnte nicht gelesen werden'));
+    r.readAsDataURL(blob);
   });
 }
-// Google-Anmeldungen gelten nur ~1 Stunde. Vor jedem Schreiben ins Sheet
-// wird geprüft und bei Bedarf still erneuert (ohne erneute Zustimmung).
-// Gibt true zurück, wenn ein gültiges Token vorliegt.
-let _tokenErneuerungWarter = null;
-let _tokenErneuerungLaeuft = null;
-function stelleGoogleTokenSicher() {
-  if (isGoogleConnected()) return Promise.resolve(true);
-  if (!googleTokenClient || !LS.get('ff_google_token', null)) return Promise.resolve(false); // nie verbunden
-  if (_tokenErneuerungLaeuft) return _tokenErneuerungLaeuft; // nur eine Erneuerung gleichzeitig
 
-  _tokenErneuerungLaeuft = new Promise(resolve => {
-    const fertig = ok => { _tokenErneuerungLaeuft = null; resolve(ok); };
-    _tokenErneuerungWarter = fertig;
+// Karte „Google-Verbindung“ (Einstellungen beider Apps)
+function ffStatusTextGoogle() {
+  if (!googleBereit()) return { text: 'Nicht eingerichtet', klasse: '' };
+  const st = LS.get('ff_api_status', {});
+  if (st.fehler) return { text: '⚠ ' + st.fehler, klasse: 'sync-warnung' };
+  if (st.ok) return { text: `Verbunden ✓${st.konto ? ' (' + st.konto + ')' : ''}`, klasse: 'connected' };
+  return { text: 'Eingerichtet – noch nicht getestet', klasse: '' };
+}
+function ffRenderGoogleVerbindung(el) {
+  if (!el) return;
+  const c = LS.get('ff_api', null) || {};
+  const st = ffStatusTextGoogle();
+  el.innerHTML = `
+    <div class="connect-status ${st.klasse}" id="ffgStatus" style="margin-bottom:8px;">${escHtml(st.text)}</div>
+    <label style="display:block;font-size:.75rem;font-weight:700;margin:6px 0 3px;">Web-App-URL</label>
+    <input class="modal-input" id="ffgUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+      placeholder="https://script.google.com/macros/s/…/exec" value="${escHtml(c.url || '')}" />
+    <label style="display:block;font-size:.75rem;font-weight:700;margin:8px 0 3px;">Schlüssel</label>
+    <input class="modal-input" id="ffgSchluessel" type="password" autocomplete="off" spellcheck="false"
+      placeholder="geheimer Schlüssel aus dem Apps Script" value="${escHtml(c.schluessel || '')}" />
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">
+      <button type="button" class="connect-btn" id="ffgSpeichern">Speichern</button>
+      <button type="button" class="connect-btn secondary" id="ffgTesten"${googleBereit() ? '' : ' disabled'}>Verbindung testen</button>
+      ${googleBereit() ? '<button type="button" class="connect-btn secondary" id="ffgEntfernen">Entfernen</button>' : ''}
+    </div>
+    <div style="font-size:.72rem;opacity:.75;margin-top:8px;line-height:1.4;">URL und Schlüssel bleiben nur auf diesem Gerät (nicht im Code, nicht im Backup). Einrichtung: apps-script/ANLEITUNG.md im Repo.</div>`;
+  const zeige = () => ffRenderGoogleVerbindung(el);
+  const testen = async () => {
+    const statusEl = el.querySelector('#ffgStatus');
+    statusEl.textContent = 'Teste…';
+    statusEl.className = 'connect-status';
     try {
-      googleTokenClient.requestAccessToken({ prompt: '', scope: ffScopes() });
-    } catch (e) {
-      _tokenErneuerungWarter = null; fertig(false); return;
+      const p = await api('ping');
+      apiStatusSetzen({ ok: new Date().toISOString(), fehler: '', konto: p.konto || '', version: p.version || '' });
+      showToast(`Google-Verbindung ✓ ${p.konto || ''}`);
+      zeige();
+      renderConnectionsSicher();
+      return true;
+    } catch (err) {
+      if (!err.verbindung) apiStatusSetzen({ fehler: `Google-Verbindung fehlgeschlagen: ${err.message}` });
+      if (!err.verbindung) showToast(`Google-Verbindung fehlgeschlagen: ${err.message}`, 6000);
+      zeige();
+      return false;
     }
-    // Sicherheitsnetz, falls Google gar nicht antwortet
-    setTimeout(() => {
-      if (_tokenErneuerungWarter === fertig) { _tokenErneuerungWarter = null; fertig(false); }
-    }, 20000);
-  });
-  return _tokenErneuerungLaeuft;
+  };
+  el.querySelector('#ffgSpeichern').onclick = async () => {
+    try { apiConfigSpeichern(el.querySelector('#ffgUrl').value, el.querySelector('#ffgSchluessel').value); }
+    catch (err) { showToast(err.message, 6000); return; }
+    if (!googleBereit()) { showToast('Google-Verbindung entfernt.'); zeige(); renderConnectionsSicher(); return; }
+    if (await testen()) ffHooks.googleVerbunden?.();
+  };
+  const tb = el.querySelector('#ffgTesten');
+  if (tb) tb.onclick = testen;
+  const eb = el.querySelector('#ffgEntfernen');
+  if (eb) eb.onclick = () => {
+    if (!confirm('Google-Verbindung auf diesem Gerät entfernen?\n(Die Daten in Google bleiben erhalten.)')) return;
+    apiConfigSpeichern('', '');
+    zeige();
+    renderConnectionsSicher();
+  };
 }
+
+// Reste der früheren Google-Anmeldung entfernen (einmalig, unschädlich)
+['ff_google_token', 'ff_scope_extra'].forEach(k => localStorage.removeItem(k));
 // Sync-/Verbindungsstatus hat sich geändert → Anzeigen auffrischen
 function renderConnectionsSicher() {
   ffHooks.statusGeaendert?.();
   renderSyncPanelSicher();
-}
-// Wurde ein bestimmtes Recht erteilt? Ältere gespeicherte Anmeldungen ohne
-// Rechte-Angabe zählen als "nicht erteilt" → einmal neu verbinden.
-const FF_SCOPE_KALENDER_SCHREIBEN = 'https://www.googleapis.com/auth/calendar.events';
-// Drive nur für Dateien, die die App selbst anlegt (Belege im Posteingang)
-const FF_SCOPE_DRIVE_DATEI = 'https://www.googleapis.com/auth/drive.file';
-function ffHatScope(scope) {
-  return String(googleAccessToken?.scope || LS.get('ff_google_token', null)?.scope || '').split(/\s+/).includes(scope);
-}
-// zusatz: weiteres Recht (z. B. FF_SCOPE_DRIVE_DATEI) mit anfragen
-function connectGoogle(zusatz) {
-  if (!googleTokenClient) { showToast('Google-Login wird noch geladen…'); return; }
-  if (zusatz) {
-    const extra = LS.get('ff_scope_extra', []);
-    if (!extra.includes(zusatz)) LS.set('ff_scope_extra', [...extra, zusatz]);
-  }
-  googleTokenClient.requestAccessToken({ scope: ffScopes() });
 }
 // Datum-Helfer: TT.MM.JJJJ (Sheet-Anzeige) <-> YYYY-MM-DD (interne Nutzung,
 // gleiches Format wie überall sonst in der App).
@@ -596,34 +664,6 @@ function datumVonSheet(sheetDatum) {
   const jahr = m[3].length === 2 ? '20' + m[3] : m[3];
   return `${jahr}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
 }
-// Ermittelt den tatsächlich zu nutzenden Tab-Namen: bevorzugt den
-// gewünschten Namen ("Vorrat"/"Wartung"); existiert der im Spreadsheet
-// nicht (z.B. heißt er noch "Tabellenblatt1"), wird der ERSTE Tab genommen.
-const _tabNameCache = {};
-// Übersetzt Fehlerantworten der Sheets-API in verständliche Hinweise mit Lösung.
-async function pruefeSheetsAntwort(res) {
-  if (res.ok) return;
-  let detail = '';
-  try { detail = (await res.json())?.error?.message || ''; } catch (e) {}
-  const s = res.status;
-  let text;
-  if (s === 401) {
-    text = 'Google-Anmeldung abgelaufen – bitte ↻ tippen oder Google neu verbinden.';
-  } else if (s === 403 && /has not been used|is disabled|SERVICE_DISABLED|not been enabled/i.test(detail)) {
-    text = 'Die Google Sheets API ist im Google-Cloud-Projekt nicht aktiviert – Cloud Console → APIs & Dienste → Bibliothek → "Google Sheets API" → Aktivieren.';
-  } else if (s === 403 && /scope|insufficient/i.test(detail)) {
-    text = 'Fehlende Berechtigung für Google Sheets – bitte bei Google "Trennen" und neu "Verbinden".';
-  } else if (s === 403) {
-    text = 'Kein Zugriff auf dieses Sheet – gehört es zu einem anderen Google-Konto? Freigeben oder Link prüfen.';
-  } else if (s === 404) {
-    text = 'Sheet nicht gefunden – bitte den Link unter Familie → Google Sheets prüfen.';
-  } else if (s === 400 && /not supported/i.test(detail)) {
-    text = 'Die Datei ist eine Excel-Datei (.xlsx). In Google Sheets "Datei → Als Google Tabellen speichern" wählen und den NEUEN Link eintragen.';
-  } else {
-    text = `Fehler ${s}${detail ? ': ' + detail : ''}`;
-  }
-  throw new Error(text);
-}
 // Letzten Fehler je Bereich merken -> bleibt unter Familie sichtbar
 function merkeSheetsFehler(bereich, text) {
   const f = LS.get('ff_sheets_fehler', {});
@@ -632,63 +672,7 @@ function merkeSheetsFehler(bereich, text) {
   LS.set('ff_sheets_fehler', f);
   renderConnectionsSicher();
 }
-// Gleichzeitige Anfragen für denselben Tab teilen sich EIN Ergebnis (sonst
-// könnten zwei Aufrufe denselben neuen Tab doppelt anlegen wollen).
-const _tabNameLaeuft = {};
-// exakt = true: Tab muss genau so heißen, sonst wird er angelegt (kein
-// Ausweichen auf den ersten Tab).
-function ermittleTabName(spreadsheetId, bevorzugt, exakt = false) {
-  const cacheKey = spreadsheetId + '|' + bevorzugt;
-  if (_tabNameCache[cacheKey]) return Promise.resolve(_tabNameCache[cacheKey]);
-  if (!_tabNameLaeuft[cacheKey]) {
-    _tabNameLaeuft[cacheKey] = ermittleTabNameIntern(spreadsheetId, bevorzugt, exakt)
-      .finally(() => { delete _tabNameLaeuft[cacheKey]; });
-  }
-  return _tabNameLaeuft[cacheKey];
-}
-async function ermittleTabNameIntern(spreadsheetId, bevorzugt, exakt = false) {
-  const cacheKey = spreadsheetId + '|' + bevorzugt;
-
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties.title`;
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${googleAccessToken.token}` } });
-  await pruefeSheetsAntwort(res);
-  const data = await res.json();
-  const titel = (data.sheets || []).map(s => s.properties.title);
-  if (!titel.length) throw new Error('Spreadsheet hat keine Tabs.');
-
-  const treffer = titel.find(t => t.trim().toLowerCase() === bevorzugt.toLowerCase());
-  if (treffer) { _tabNameCache[cacheKey] = treffer; return treffer; }
-
-  // "Regeln" ist ein fester Zusatz-Tab: NIE auf einen anderen Tab ausweichen
-  // (sonst würden die Wartungsdaten überschrieben), sondern neu anlegen.
-  if (exakt || TABS_NUR_EXAKT.includes(bevorzugt)) {
-    await legeSheetTabAn(spreadsheetId, bevorzugt);
-    _tabNameCache[cacheKey] = bevorzugt;
-    return bevorzugt;
-  }
-
-  // Rückfall auf den ersten Tab -- aber nie auf einen der festen Zusatz-Tabs
-  const reserviert = TABS_NUR_EXAKT.map(t => t.toLowerCase());
-  const rueckfall = titel.find(t => !reserviert.includes(t.trim().toLowerCase())) || titel[0];
-  _tabNameCache[cacheKey] = rueckfall;
-  return rueckfall;
-}
-const TABS_NUR_EXAKT = ['Regeln', 'Gegessen'];
-async function legeSheetTabAn(spreadsheetId, titel) {
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ requests: [{ addSheet: { properties: { title: titel } } }] }),
-  });
-  await pruefeSheetsAntwort(res);
-}
-// Tab-Namen mit Leerzeichen/Sonderzeichen müssen in A1-Notation in
-// einfache Anführungszeichen gesetzt werden: 'Tabellenblatt 1'!A1
-function a1(tab, bereich = '') {
-  return `'${tab.replace(/'/g, "''")}'${bereich ? '!' + bereich : ''}`;
-}
-/* ===== FF-CORE v1.5 · SEKTION: Sync-Schicht ===== */
+/* ===== FF-CORE v2.0 · SEKTION: Sync-Schicht ===== */
 // ══════════════════════════════════════════════════════════════
 // Tabellen-agnostische Zeilen-Synchronisation zwischen localStorage und
 // Google Sheets. Wird in FamilyFlow UND (später) posteingang.html identisch
@@ -854,54 +838,35 @@ function spaltenIndex(kopf, spalten) {
   return spalten.map((s, i) => { const j = k.indexOf(s.toLowerCase()); return j >= 0 ? j : (hatKopf ? -1 : i); });
 }
 
-// Liest einen Tab roh. UNFORMATTED_VALUE: Zahlen kommen als Zahl zurück
-// (nicht als "1,5" je nach Sheet-Gebietsschema), Datumswerte als Text.
-async function sheetsLeseTab(spreadsheetId, tab) {
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(tab))}`
-    + '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING';
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${googleAccessToken.token}` } });
-  await pruefeSheetsAntwort(res);
-  return (await res.json()).values || [];
+// Tabs werden über das Backend gelesen (sheet.lesen → { tab, werte, basis }).
+// Den tatsächlichen Tab-Namen ermittelt das Backend (gewünschter Name, sonst
+// erster Tab; bei tabExakt bzw. "Regeln"/"Gegessen" wird er angelegt).
+// Vorab geladene Inhalte (aus api('init') oder einer Konfliktantwort) werden
+// einmal verwendet, statt erneut zu lesen.
+const _ffSheetVorrat = {};
+function ffSheetVormerken(id, tab, ergebnis) {
+  if (ergebnis && Array.isArray(ergebnis.werte)) _ffSheetVorrat[id + '|' + tab] = { ...ergebnis, zeit: Date.now() };
+}
+function ffSheetLesen(id, tab, exakt = false) {
+  const k = id + '|' + tab;
+  const v = _ffSheetVorrat[k];
+  delete _ffSheetVorrat[k];
+  if (v && Date.now() - v.zeit < 2 * 60 * 1000) return Promise.resolve(v);
+  return api('sheet.lesen', { id, tab, exakt });
 }
 
-// Schreibt einen Tab komplett (Kopfzeile + Daten) und leert überzählige Zeilen.
-async function sheetsSchreibeTab(spreadsheetId, tab, alleZeilen, spaltenAnzahl) {
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(tab, 'A1'))}?valueInputOption=RAW`;
-  const res = await fetch(url, {
-    method: 'PUT',
-    headers: { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ values: alleZeilen }),
-  });
-  await pruefeSheetsAntwort(res);
-  const letzteSpalte = String.fromCharCode(64 + Math.min(26, Math.max(spaltenAnzahl, 1)));
-  const clearUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(tab, `A${alleZeilen.length + 1}:${letzteSpalte}5000`))}:clear`;
-  const clearRes = await fetch(clearUrl, { method: 'POST', headers: { Authorization: `Bearer ${googleAccessToken.token}` } })
-    .catch(e => ({ ok: false, status: 0, statusText: e.message }));
-  if (!clearRes.ok) ffLog('fehler', 'google', `Überzählige Zeilen in "${tab}" konnten nicht geleert werden (${clearRes.status || clearRes.statusText}).`);
-  LS.set('ff_sheets_zuletzt_geschrieben', new Date().toISOString());
-}
-
-// Schreibt nur einzelne Zeilen (per Zeilennummer) und hängt neue an.
-async function sheetsSchreibeZeilen(spreadsheetId, tab, updates, neu, spaltenAnzahl) {
-  const letzteSpalte = String.fromCharCode(64 + Math.min(26, Math.max(spaltenAnzahl, 1)));
-  const kopf = { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' };
-  if (updates.length) {
-    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchUpdate`, {
-      method: 'POST', headers: kopf,
-      body: JSON.stringify({
-        valueInputOption: 'RAW',
-        data: updates.map(u => ({ range: a1(tab, `A${u.nr}:${letzteSpalte}${u.nr}`), values: [u.zeile] })),
-      }),
-    });
-    await pruefeSheetsAntwort(res);
-  }
-  if (neu.length) {
-    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(tab, 'A1'))}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
-      method: 'POST', headers: kopf, body: JSON.stringify({ values: neu }),
-    });
-    await pruefeSheetsAntwort(res);
-  }
-  LS.set('ff_sheets_zuletzt_geschrieben', new Date().toISOString());
+// App-Start: ALLES in einem Aufruf (api('init')). Die Inhalte aller
+// registrierten Sync-Bereiche (+ zusatzTabs) werden vorgemerkt; Kalender
+// und Aufgaben gibt die Antwort an die App zurück.
+async function ffInitLaden({ kalender = null, tasks = false, zusatzTabs = [] } = {}) {
+  const sheets = [];
+  const dazu = (t) => { if (t.id && !sheets.some(x => x.id === t.id && x.tab === t.tab)) sheets.push(t); };
+  Object.values(_syncBereiche).forEach(cfg => dazu({ id: cfg.sheetId(), tab: cfg.tab, exakt: !!cfg.tabExakt }));
+  zusatzTabs.forEach(dazu);
+  const antwort = await api('init', { kalender, tasks, sheets });
+  (antwort.sheets || []).forEach(x => { if (x.ergebnis) ffSheetVormerken(x.id, x.tab, x.ergebnis); });
+  apiStatusSetzen({ ok: new Date().toISOString(), fehler: '', konto: antwort.konto || '', version: antwort.version || '' });
+  return antwort;
 }
 
 // ── LOKALE ÄNDERUNGEN ERFASSEN ────────────────────────────────
@@ -977,9 +942,9 @@ async function _synchronisiere(name) {
   }
 
   erfasseLokaleAenderungen(name);
-  if (!(await stelleGoogleTokenSicher())) {
+  if (!googleBereit()) {
     if (offeneAenderungen(name)) {
-      showToast(`${cfg.label}: lokal gespeichert – wird beim nächsten Verbinden übertragen.`);
+      showToast(`${cfg.label}: lokal gespeichert – Google-Verbindung ist nicht eingerichtet.`);
     }
     setzeSyncStatus(name, { offline: true });
     renderConnectionsSicher();
@@ -993,8 +958,8 @@ async function _synchronisiere(name) {
 
   try {
     setzeSyncStatus(name, { laeuft: true });
-    const tab = await ermittleTabName(spreadsheetId, cfg.tab, !!cfg.tabExakt);
-    const roh = await sheetsLeseTab(spreadsheetId, tab);
+    const gelesen = await ffSheetLesen(spreadsheetId, cfg.tab, !!cfg.tabExakt);
+    const tab = gelesen.tab, roh = gelesen.werte || [];
 
     // Lokale Änderungen, die während des Lesens passiert sind, einbeziehen
     erfasseLokaleAenderungen(name);
@@ -1120,13 +1085,14 @@ async function _synchronisiere(name) {
 
     if (mussSchreiben) {
       if (lokalSignatur() !== signaturVorher) return 'nochmal';
-      // Unmittelbar vor dem Schreiben prüfen, ob ein anderes Gerät das
-      // Sheet inzwischen geändert hat -- dann neu zusammenführen.
-      const kontrolle = await sheetsLeseTab(spreadsheetId, tab);
-      if (JSON.stringify(kontrolle) !== JSON.stringify(roh)) return 'nochmal';
-      if (lokalSignatur() !== signaturVorher) return 'nochmal';
-      if (komplett) await sheetsSchreibeTab(spreadsheetId, tab, [cfg.spalten, ...ausgabe.map(a => a.zeile)], n);
-      else await sheetsSchreibeZeilen(spreadsheetId, tab, updates, neu, n);
+      // Das Backend prüft unter Sperre, ob ein anderes Gerät den Tab seit dem
+      // Lesen geändert hat (basis). Dann wird nicht geschrieben, sondern mit
+      // dem mitgelieferten aktuellen Inhalt neu zusammengeführt.
+      const r = komplett
+        ? await api('sheet.schreiben', { id: spreadsheetId, tab, werte: [cfg.spalten, ...ausgabe.map(a => a.zeile)], spalten: n, basis: gelesen.basis })
+        : await api('sheet.zeilen', { id: spreadsheetId, tab, updates, neu, spalten: n, basis: gelesen.basis });
+      if (r && r.konflikt) { ffSheetVormerken(spreadsheetId, cfg.tab, r); return 'nochmal'; }
+      LS.set('ff_sheets_zuletzt_geschrieben', new Date().toISOString());
     }
 
     // Während des Schreibens lokal geändert? Dann nicht überschreiben,
@@ -1166,6 +1132,11 @@ async function _synchronisiere(name) {
     return true;
   } catch (err) {
     console.error(`${cfg.label}: Abgleich mit Sheets fehlgeschlagen:`, err);
+    if (err.verbindung || err.offline) {
+      // Verbindungsproblem wurde bereits sichtbar gemeldet; Änderungen bleiben in der Warteschlange
+      setzeSyncStatus(name, { offline: true });
+      return false;
+    }
     showToast(`${cfg.label}: ${err.message} (lokal gesichert)`, 8000);
     merkeSheetsFehler(name, err.message);
     return false;
@@ -1190,7 +1161,7 @@ function synchronisiereAlle() {
 }
 
 // Offene Änderungen automatisch nachreichen: wenn das Gerät wieder online
-// ist, und regelmäßig, solange die Google-Anmeldung gültig ist.
+// ist, und regelmäßig, solange die Google-Verbindung eingerichtet ist.
 function sendeOffeneAenderungen() {
   Object.keys(_syncBereiche).forEach(n => {
     if (_syncBereiche[n].sheetId() && offeneAenderungen(n)) synchronisiereBereich(n);
@@ -1201,7 +1172,7 @@ window.addEventListener('online', () => {
   ffLog('info', 'app', 'Wieder online – offene Änderungen werden übertragen.');
   sendeOffeneAenderungen();
 });
-setInterval(() => { if (isGoogleConnected() && navigator.onLine !== false) sendeOffeneAenderungen(); }, 60 * 1000);
+setInterval(() => { if (googleBereit() && navigator.onLine !== false) sendeOffeneAenderungen(); }, 60 * 1000);
 
 // Wird beim Backup-Import aufgerufen: Abgleichstand vergessen, damit der
 // nächste Abgleich nach den Übergangsregeln (siehe oben) läuft.
@@ -1274,8 +1245,8 @@ function renderSyncPanel() {
 }
 function setupSyncPanel() {
   document.getElementById('syncJetztBtn').onclick = async () => {
-    if (!(await stelleGoogleTokenSicher())) {
-      showToast('Google-Anmeldung nötig – bitte bei Google auf "Verbinden".');
+    if (!googleBereit()) {
+      showToast('Google-Verbindung ist nicht eingerichtet (Einstellungen → Google-Verbindung).');
       return;
     }
     showToast('Synchronisiere…');
@@ -1299,7 +1270,7 @@ function setupSyncPanel() {
 }
 /* ===== ENDE FF-CORE · SEKTION: Sync-Schicht ===== */
 
-/* ===== FF-CORE v1.5 · SEKTION: Stammdaten ===== */
+/* ===== FF-CORE v2.0 · SEKTION: Stammdaten ===== */
 // ══════════════════════════════════════════════════════════════
 // Zentrales Sheet "Stammdaten" für FamilyFlow und Posteingang. Jeder Tab ist
 // ein eigener Sync-Bereich (sd_<tab>) und liegt lokal unter localStorage
@@ -1396,7 +1367,7 @@ function sdKuerzel(name, alleNamen) {
   <script>
 /* ===== SEKTION: Grundlagen (Posteingang) ===== */
 ffApp.name = 'Posteingang';
-ffApp.version = '1.11.0';
+ffApp.version = '2.0.0';
 
 const PE_SPALTEN = ['ID', 'EingangAm', 'ErfasstVon', 'Quelle', 'Typ', 'Titel', 'PersonID', 'PartnerID', 'Datum', 'Uhrzeit',
   'Frist', 'Betrag', 'Verwendungszweck', 'Status', 'AktionTyp', 'AktionRef', 'AktionRef2', 'Termine', 'BelegLink', 'Rohtext', 'Notiz',
@@ -1694,7 +1665,7 @@ function peRenderSyncPunkt() {
   const eigene = (o) => Object.keys(o).filter(k => o[k] && (_syncBereiche[k] || k === 'pe_belege'));
   let klasse = '';
   if (eigene(LS.get('ff_sheets_fehler', {})).length) klasse = 'fehler';
-  else if (eigene(getSyncOffen()).length || !isGoogleConnected()) klasse = 'offen';
+  else if (eigene(getSyncOffen()).length || !googleBereit()) klasse = 'offen';
   else if (peSheetId()) klasse = 'ok';
   el.className = 'pe-sync-punkt ' + klasse;
 }
@@ -2873,8 +2844,6 @@ function peSetupBild() {
 // Aufgabenlisten gehören immer zu EINEM Google-Konto. Jedes Konto bekommt
 // deshalb seine eigene Liste „Posteingang“ (pe_taskliste, je Gerät gemerkt).
 const PE_TASKLISTE_TITEL = 'Posteingang';
-const PE_CAL_API = 'https://www.googleapis.com/calendar/v3';
-const PE_TASKS_API = 'https://tasks.googleapis.com/tasks/v1';
 const PE_TERMIN_DAUER_MIN = 60;
 
 function peRefTeile(ref) {
@@ -2892,30 +2861,8 @@ function peAktionFehlt(e) {
   return e.Typ === 'Geburtstag' && !e.AktionRef2;
 }
 
-// ── Google-Aufruf mit verständlichem Fehler ──
-async function peGoogle(methode, url, daten) {
-  if (!(await stelleGoogleTokenSicher())) {
-    const e = new Error('Nicht mit Google verbunden'); e.offline = true; throw e;
-  }
-  let res;
-  try {
-    res = await fetch(url, {
-      method: methode,
-      headers: { Authorization: `Bearer ${googleAccessToken.token}`, ...(daten ? { 'Content-Type': 'application/json' } : {}) },
-      body: daten ? JSON.stringify(daten) : undefined,
-    });
-  } catch (err) {
-    const e = new Error('Keine Verbindung (' + err.message + ')'); e.offline = true; throw e;
-  }
-  let antwort = null;
-  try { antwort = res.status === 204 ? null : await res.json(); } catch (_) { antwort = null; }
-  if (!res.ok) {
-    const e = new Error(`${res.status} ${antwort?.error?.message || res.statusText || ''}`.trim());
-    e.status = res.status;
-    throw e;
-  }
-  return antwort;
-}
+// Google-Aufrufe laufen über api() (FF-CORE → Apps Script). Fehler tragen
+// .status (Google) bzw. .offline (nicht erreichbar/nicht eingerichtet).
 
 // ── Datum/Uhrzeit ──
 function peDatumPlus(iso, tage) {
@@ -3054,16 +3001,11 @@ function peTaskListe({ anlegen = true } = {}) {
   if (gemerkt?.id) return Promise.resolve(gemerkt.id);
   if (_peListeLaeuft) return _peListeLaeuft;
   _peListeLaeuft = (async () => {
-    let listen = [], seite = null;
-    do {
-      const d = await peGoogle('GET', `${PE_TASKS_API}/users/@me/lists?maxResults=100${seite ? '&pageToken=' + encodeURIComponent(seite) : ''}`);
-      listen = listen.concat(d?.items || []);
-      seite = d?.nextPageToken || null;
-    } while (seite);
+    const listen = await api('tasks.listen');
     let liste = listen.find(l => l.title === PE_TASKLISTE_TITEL);
     if (!liste) {
       if (!anlegen) return null;
-      liste = await peGoogle('POST', `${PE_TASKS_API}/users/@me/lists`, { title: PE_TASKLISTE_TITEL });
+      liste = await api('tasks.listeAnlegen', { titel: PE_TASKLISTE_TITEL });
       ffLog('info', 'pe_eingang', `Aufgabenliste „${PE_TASKLISTE_TITEL}“ in Google Tasks angelegt.`);
     }
     LS.set('pe_taskliste', { id: liste.id, titel: liste.title });
@@ -3075,7 +3017,7 @@ async function peAufgabeAnlegen(daten) {
   for (let versuch = 0; versuch < 2; versuch++) {
     const liste = await peTaskListe();
     try {
-      const t = await peGoogle('POST', `${PE_TASKS_API}/lists/${encodeURIComponent(liste)}/tasks`, daten);
+      const t = await api('tasks.anlegen', { listeId: liste, aufgabe: daten });
       return `task:${liste}|${t.id}`;
     } catch (err) {
       // Liste wurde in Google gelöscht → neu suchen/anlegen
@@ -3105,16 +3047,13 @@ async function peAktionAnlegen(id, { kalender = null, still = false } = {}) {
     const angelegt = [];
     try {
       if (peMehrereTermine(e)) {
-        if (!ffHatScope(FF_SCOPE_KALENDER_SCHREIBEN)) {
-          const f = new Error('Kalender-Schreibrecht fehlt – bitte unter ⚙ „Google neu verbinden“ tippen.'); f.recht = true; throw f;
-        }
         const kal = kalender || peKalenderFuer(e).id;
         const liste = peTermine(e);
         let neu = 0;
         try {
           for (const t of liste) {
             if (t.Ref) continue;
-            const ev = await peGoogle('POST', `${PE_CAL_API}/calendars/${encodeURIComponent(kal)}/events`, peTerminDaten(peTerminAlsEintrag(e, t)));
+            const ev = await api('kalender.anlegen', { kalenderId: kal, termin: peTerminDaten(peTerminAlsEintrag(e, t)) });
             t.Ref = `event:${kal}|${ev.id}`;
             neu++;
           }
@@ -3123,11 +3062,8 @@ async function peAktionAnlegen(id, { kalender = null, still = false } = {}) {
         }
         if (neu) angelegt.push(`${neu === 1 ? 'Termin' : neu + ' Termine'} in „${peKalenderName(kal)}“`);
       } else if (peBrauchtTermin(e) && !e.AktionRef) {
-        if (!ffHatScope(FF_SCOPE_KALENDER_SCHREIBEN)) {
-          const f = new Error('Kalender-Schreibrecht fehlt – bitte unter ⚙ „Google neu verbinden“ tippen.'); f.recht = true; throw f;
-        }
         const kal = kalender || peKalenderFuer(e).id;
-        const ev = await peGoogle('POST', `${PE_CAL_API}/calendars/${encodeURIComponent(kal)}/events`, peTerminDaten(e));
+        const ev = await api('kalender.anlegen', { kalenderId: kal, termin: peTerminDaten(e) });
         aend.AktionRef = `event:${kal}|${ev.id}`;
         angelegt.push(`Termin in „${peKalenderName(kal)}“`);
       }
@@ -3160,6 +3096,12 @@ async function peAktionAnlegen(id, { kalender = null, still = false } = {}) {
   return _peAktionLaeuft[id];
 }
 
+// Aufrufe für einen Verweis r = { art, behaelter, id }
+const peTerminAendern  = (r, termin) => api('kalender.aendern', { kalenderId: r.behaelter, terminId: r.id, termin });
+const peTerminLoeschen = (r) => api('kalender.loeschen', { kalenderId: r.behaelter, terminId: r.id });
+const peAufgabeAendern = (r, aenderung) => api('tasks.aktualisieren', { listeId: r.behaelter, aufgabeId: r.id, aenderung });
+const peAufgabeLoeschen = (r) => api('tasks.loeschen', { listeId: r.behaelter, aufgabeId: r.id });
+
 // Ein Verweis ist nur mit dem passenden Konto erreichbar. Fremde
 // Aufgabenlisten (anderes Google-Konto) werden übersprungen.
 async function peBearbeiteRef(ref, { termin, aufgabe }) {
@@ -3169,13 +3111,10 @@ async function peBearbeiteRef(ref, { termin, aufgabe }) {
     await peTaskListe({ anlegen: false }).catch(() => null);
     if (!peIstEigeneListe(r.behaelter)) return 'fremd';
   }
-  const url = r.art === 'event'
-    ? `${PE_CAL_API}/calendars/${encodeURIComponent(r.behaelter)}/events/${encodeURIComponent(r.id)}`
-    : `${PE_TASKS_API}/lists/${encodeURIComponent(r.behaelter)}/tasks/${encodeURIComponent(r.id)}`;
   const aufruf = r.art === 'event' ? termin : aufgabe;
   if (!aufruf) return 'nichts';
   try {
-    await aufruf(url);
+    await aufruf(r);
     return 'ok';
   } catch (err) {
     if ([404, 410].includes(err.status)) return 'weg';
@@ -3193,10 +3132,9 @@ async function peAktionAktualisieren(id) {
     const refs = [[e.AktionRef, 'haupt'], [e.AktionRef2, 'geschenk'], ...(peMehrereTermine(e) ? peTermine(e).map(t => [t.Ref, t]) : [])];
     for (const [ref, art] of refs) {
       if (!ref) continue;
-      if (peRefTeile(ref)?.art === 'event' && !ffHatScope(FF_SCOPE_KALENDER_SCHREIBEN)) { meldungen.push('Kalender-Schreibrecht fehlt'); continue; }
       const ergebnis = await peBearbeiteRef(ref, {
-        termin: (url) => peGoogle('PATCH', url, peTerminDaten(typeof art === 'object' ? peTerminAlsEintrag(e, art) : e)),
-        aufgabe: (url) => { const d = peAufgabeDaten(e, art); return peGoogle('PATCH', url, { title: d.title, due: d.due || null, notes: d.notes }); },
+        termin: (r) => peTerminAendern(r, peTerminDaten(typeof art === 'object' ? peTerminAlsEintrag(e, art) : e)),
+        aufgabe: (r) => { const d = peAufgabeDaten(e, art); return peAufgabeAendern(r, { title: d.title, due: d.due || null, notes: d.notes }); },
       });
       if (ergebnis === 'fremd') meldungen.push('Aufgabe gehört zu einem anderen Google-Konto – dort nicht geändert');
       if (ergebnis === 'weg') meldungen.push(`${art === 'geschenk' ? 'Geschenk-Aufgabe' : peRefTeile(ref).art === 'event' ? 'Termin' : 'Aufgabe'} existiert in Google nicht mehr`);
@@ -3219,8 +3157,8 @@ async function peAktionLoeschen(id) {
     for (const feld of ['AktionRef', 'AktionRef2']) {
       if (!e[feld]) continue;
       const ergebnis = await peBearbeiteRef(e[feld], {
-        termin: (url) => peGoogle('DELETE', url),
-        aufgabe: (url) => peGoogle('DELETE', url),
+        termin: peTerminLoeschen,
+        aufgabe: peAufgabeLoeschen,
       });
       if (['ok', 'weg'].includes(ergebnis)) aend[feld] = '';
       else offen.push(ergebnis === 'fremd' ? 'Aufgabe eines anderen Google-Kontos' : 'Termin (kein Schreibrecht)');
@@ -3230,7 +3168,7 @@ async function peAktionLoeschen(id) {
     try {
       for (const t of liste) {
         if (!t.Ref) continue;
-        const ergebnis = await peBearbeiteRef(t.Ref, { termin: (url) => peGoogle('DELETE', url) });
+        const ergebnis = await peBearbeiteRef(t.Ref, { termin: peTerminLoeschen });
         if (['ok', 'weg'].includes(ergebnis)) { t.Ref = ''; listeGeaendert = true; } else offen.push('Termin (kein Schreibrecht)');
       }
     } finally {
@@ -3257,7 +3195,7 @@ async function peLoescheTermine(refs, titel) {
   const offen = [];
   for (const ref of refs) {
     try {
-      const ergebnis = await peBearbeiteRef(ref, { termin: (url) => peGoogle('DELETE', url) });
+      const ergebnis = await peBearbeiteRef(ref, { termin: peTerminLoeschen });
       if (!['ok', 'weg'].includes(ergebnis)) offen.push(ref);
     } catch (err) {
       offen.push(ref);
@@ -3281,7 +3219,7 @@ async function peAufgabenAbhaken(id, erledigt) {
     let fremd = false;
     for (const ref of refs) {
       const ergebnis = await peBearbeiteRef(ref, {
-        aufgabe: (url) => peGoogle('PATCH', url, erledigt ? { status: 'completed' } : { status: 'needsAction', completed: null }),
+        aufgabe: (r) => peAufgabeAendern(r, erledigt ? { status: 'completed' } : { status: 'needsAction', completed: null }),
       });
       if (ergebnis === 'fremd') fremd = true;
     }
@@ -3315,7 +3253,7 @@ function peRueckkopplung() {
         aenderungen[e.ID] = { Status: 'Erledigt', ErledigtAm: letzter };
       }
     });
-    if (isGoogleConnected()) {
+    if (googleBereit()) {
       try {
         // Offene Aktionen dieses Geräts nachholen
         for (const [id, o] of Object.entries(LS.get('pe_aktion_offen', {}))) {
@@ -3323,12 +3261,11 @@ function peRueckkopplung() {
         }
         const listeId = await peTaskListe({ anlegen: false });
         if (listeId) {
-          let tasks = [], seite = null;
-          do {
-            const d = await peGoogle('GET', `${PE_TASKS_API}/lists/${encodeURIComponent(listeId)}/tasks?showCompleted=true&showHidden=true&maxResults=100${seite ? '&pageToken=' + encodeURIComponent(seite) : ''}`);
-            tasks = tasks.concat(d?.items || []);
-            seite = d?.nextPageToken || null;
-          } while (seite);
+          const geladen = (await api('tasks.laden', { listen: [listeId] }))[listeId];
+          if (!Array.isArray(geladen)) {
+            const f = new Error(geladen?.fehler || 'Aufgaben nicht geladen'); f.status = geladen?.status; throw f;
+          }
+          const tasks = geladen;
           const nachId = new Map(tasks.map(t => [t.id, t]));
           for (const e of peListe()) {
             const r = peRefTeile(e.AktionRef);
@@ -3358,7 +3295,7 @@ function peRueckkopplung() {
         }
       } catch (err) {
         if (err.status === 404) localStorage.removeItem('pe_taskliste');
-        if (!err.offline) ffLog('fehler', 'pe_eingang', `Abgleich mit Google Tasks: ${err.message}`);
+        if (!err.offline && !err.verbindung) ffLog('fehler', 'pe_eingang', `Abgleich mit Google Tasks: ${err.message}`);
       }
     }
     const ids = Object.keys(aenderungen);
@@ -3375,18 +3312,14 @@ function peRueckkopplung() {
 function peRenderAktionenKarte() {
   const el = document.getElementById('peAktionenInhalt');
   if (!el) return;
-  const verbunden = isGoogleConnected();
-  const recht = ffHatScope(FF_SCOPE_KALENDER_SCHREIBEN);
+  const verbunden = googleBereit();
   const liste = LS.get('pe_taskliste', null);
   const std = peKalenderFuer({});
   el.innerHTML = `
-    <div class="pe-status-zeile"><span>Kalender anlegen</span>${recht ? '<span class="ok-text">✓ erlaubt</span>' : '<button type="button" class="connect-btn" id="peRechtBtn">Google neu verbinden</button>'}</div>
-    ${recht ? '' : '<p class="pe-text muted">Für Termine braucht die App einmalig das Recht „Termine anlegen“. Google fragt danach – bitte dort alle Haken setzen.</p>'}
+    <div class="pe-status-zeile"><span>Google</span>${verbunden ? '<span class="ok-text">✓ eingerichtet</span>' : '<span class="warn-text">Google-Verbindung oben einrichten</span>'}</div>
     <div class="pe-status-zeile"><span>Standardkalender</span><b>${escHtml(std.name)}</b></div>
     <div class="pe-status-zeile"><span>Aufgabenliste</span>${liste ? `<b>${escHtml(liste.titel)} ✓</b>` : `<button type="button" class="connect-btn secondary" id="peListeBtn"${verbunden ? '' : ' disabled'}>„${PE_TASKLISTE_TITEL}“ einrichten</button>`}</div>
-    <p class="pe-text muted">Termine landen im Kalender des Partners, sonst der Person, sonst im Standardkalender (Stammdaten → Kalender). Aufgaben landen in der Liste „${PE_TASKLISTE_TITEL}“ – jedes Google-Konto hat seine eigene. Abhaken in Google Tasks setzt den Eintrag hier auf „Bezahlt“ bzw. „Erledigt“.</p>`;
-  const rb = document.getElementById('peRechtBtn');
-  if (rb) rb.onclick = () => connectGoogle();
+    <p class="pe-text muted">Termine landen im Kalender des Partners, sonst der Person, sonst im Standardkalender (Stammdaten → Kalender). Aufgaben landen in der Liste „${PE_TASKLISTE_TITEL}“ des Google-Kontos, in dem das Apps Script läuft. Abhaken in Google Tasks setzt den Eintrag hier auf „Bezahlt“ bzw. „Erledigt“.</p>`;
   const lb = document.getElementById('peListeBtn');
   if (lb) lb.onclick = async () => {
     try { await peTaskListe(); showToast('Aufgabenliste bereit ✓'); }
@@ -3397,21 +3330,18 @@ function peRenderAktionenKarte() {
 
 /* ===== SEKTION: Belege in Google Drive ===== */
 // Fotos/Screenshots werden als JPEG (Qualität 0,8, max. 2.000 px) in
-// „FamilyManager/Posteingang/JJJJ/{Typ}“ im Drive des angemeldeten Kontos abgelegt,
-// der Link steht in BelegLink. Recht: drive.file – die App sieht nur Dateien,
-// die sie selbst angelegt hat. Deshalb hat jedes Google-Konto seinen eigenen
-// Ordner; geteilt wird der Ordner „Posteingang“ (Dateien erben die Freigabe).
+// „FamilyManager/Posteingang/JJJJ/{Typ}“ im Drive des Kontos abgelegt, in dem
+// das Apps Script läuft; der Link steht in BelegLink. Jedes Konto hat seinen
+// eigenen Ordner; geteilt wird der Ordner „Posteingang“ (Dateien erben die Freigabe).
 // Bis zum Upload liegt das Bild in der IndexedDB (pe_belege), nie in
 // localStorage. pe_beleg_offen merkt sich nur IDs + letzten Fehler (Anzeige).
 // Ordner-IDs je Gerät/Konto in pe_drive_ordner (wie pe_taskliste).
-const PE_DRIVE_API = 'https://www.googleapis.com/drive/v3';
-const PE_DRIVE_UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink';
 const PE_ORDNER_MIME = 'application/vnd.google-apps.folder';
 const PE_ORDNER_PFAD = ['FamilyManager', 'Posteingang'];
 const PE_JPEG_QUALITAET = 0.8;
 
 function peDriveAn() { return !LS.get('pe_drive', {}).aus; } // je Gerät abschaltbar
-function peDriveRecht() { return ffHatScope(FF_SCOPE_DRIVE_DATEI); }
+function peDriveRecht() { return googleBereit(); } // Drive-Recht hat das Apps Script immer
 function peBelegeOffen() { return LS.get('pe_beleg_offen', {}); }
 function peBelegOffenSetzen(id, wert) {
   const o = peBelegeOffen();
@@ -3460,37 +3390,12 @@ function peBelegDateiname(e) {
   return [e.EingangAm || peHeute(), teil(e.Typ, 20), teil(partner), teil(e.Titel, 60)].filter(Boolean).join('_') + '.jpg';
 }
 
-// ── Drive-Aufrufe ──
-async function peDrive(methode, url, daten, { roh = null, typ = null } = {}) {
-  if (!(await stelleGoogleTokenSicher())) { const e = new Error('Nicht mit Google verbunden'); e.offline = true; throw e; }
-  let res;
-  try {
-    res = await fetch(url, {
-      method: methode,
-      headers: { Authorization: `Bearer ${googleAccessToken.token}`, ...(roh ? { 'Content-Type': typ } : daten ? { 'Content-Type': 'application/json' } : {}) },
-      body: roh || (daten ? JSON.stringify(daten) : undefined),
-    });
-  } catch (err) { const e = new Error('Keine Verbindung (' + err.message + ')'); e.offline = true; throw e; }
-  let antwort = null;
-  try { antwort = res.status === 204 ? null : await res.json(); } catch (_) { antwort = null; }
-  if (!res.ok) {
-    const detail = antwort?.error?.message || res.statusText || '';
-    let text = `${res.status} ${detail}`.trim();
-    if (res.status === 403 && /has not been used|disabled/i.test(detail)) text = 'Die Google Drive API ist im Google-Cloud-Projekt nicht aktiviert – Cloud Console → APIs & Dienste → Bibliothek → „Google Drive API“ → Aktivieren.';
-    else if (res.status === 403 && /scope|insufficient/i.test(detail)) text = 'Drive-Recht fehlt – unter ⚙ „Drive freigeben“ tippen.';
-    else if (res.status === 403 && /quota|storage/i.test(detail)) text = 'Google-Speicher voll – Beleg kann nicht abgelegt werden.';
-    const e = new Error(text); e.status = res.status; throw e;
-  }
-  return antwort;
-}
+// ── Drive-Aufrufe (über api → Apps Script) ──
 const peQ = (s) => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 async function peFindeOderLegeOrdnerAn(name, eltern) {
-  const q = `name='${peQ(name)}' and mimeType='${PE_ORDNER_MIME}' and '${peQ(eltern)}' in parents and trashed=false`;
-  const d = await peDrive('GET', `${PE_DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id,name)&spaces=drive&pageSize=10`);
-  if (d?.files?.length) return d.files[0].id;
-  const neu = await peDrive('POST', `${PE_DRIVE_API}/files?fields=id`, { name, mimeType: PE_ORDNER_MIME, parents: [eltern] });
-  ffLog('info', 'pe_eingang', `Drive-Ordner „${name}“ angelegt.`);
-  return neu.id;
+  const r = await api('drive.ordner', { name, elternId: eltern });
+  if (r.neu) ffLog('info', 'pe_eingang', `Drive-Ordner „${name}“ angelegt.`);
+  return r.id;
 }
 // Ordner „FamilyManager/Posteingang“ (+ Jahr, + Typ) des angemeldeten Kontos.
 // Gemerkt je Gerät: { posteingang, jahre: {2026: id}, typen: {'2026/Zahlung': id} }
@@ -3531,19 +3436,16 @@ function peBelegDateiId(link) {
 // Belege aus dem Drive eines anderen Kontos sind für die App nicht erreichbar (drive.file).
 async function peBelegNachTyp(e) {
   const fid = peBelegDateiId(e.BelegLink);
-  if (!fid || !peDriveAn() || !peDriveRecht() || !isGoogleConnected()) return;
+  if (!fid || !peDriveAn() || !googleBereit()) return;
   try {
-    const d = await peDrive('GET', `${PE_DRIVE_API}/files/${encodeURIComponent(fid)}?fields=parents,name`);
     const ziel = await peBelegOrdnerFuer(e);
-    const name = peBelegDateiname(e);
-    const alt = (d?.parents || []).filter(x => x !== ziel);
-    if (!alt.length && d?.name === name) return;
-    await peDrive('PATCH', `${PE_DRIVE_API}/files/${encodeURIComponent(fid)}?fields=id${alt.length ? `&addParents=${encodeURIComponent(ziel)}&removeParents=${encodeURIComponent(alt.join(','))}` : ''}`, { name });
+    const r = await api('drive.aendern', { dateiId: fid, name: peBelegDateiname(e), ordnerId: ziel });
+    if (!r.verschoben && !r.umbenannt) return;
     ffLog('info', 'pe_eingang', `Beleg „${e.Titel}“ in Drive nach „${(e.EingangAm || peHeute()).slice(0, 4)}/${normZelle(e.Typ) || PE_OHNE_TYP}“ verschoben.`);
   } catch (err) {
     if (err.status === 404 || err.status === 403) ffLog('info', 'pe_eingang', `Beleg „${e.Titel}“ liegt im Drive eines anderen Google-Kontos – dort nicht verschoben.`);
     else if (err.status === 400 && /parent|ordner/i.test(err.message)) { localStorage.removeItem('pe_drive_ordner'); ffLog('fehler', 'pe_eingang', `Beleg verschieben: ${err.message}`); }
-    else if (!err.offline) ffLog('fehler', 'pe_eingang', `Beleg verschieben: ${err.message}`);
+    else if (!err.offline && !err.verbindung) ffLog('fehler', 'pe_eingang', `Beleg verschieben: ${err.message}`);
   }
 }
 
@@ -3551,19 +3453,17 @@ async function peBelegHochladenEins(e, blob, wiederholung) {
   // Wiederholung: vielleicht kam der erste Upload an, nur die Antwort nicht
   if (wiederholung) {
     const q = `appProperties has { key='peId' and value='${peQ(e.ID)}' } and trashed=false`;
-    const d = await peDrive('GET', `${PE_DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id,webViewLink)&spaces=drive`);
-    if (d?.files?.[0]?.webViewLink) return d.files[0];
+    const gefunden = await api('drive.suchen', { q });
+    if (gefunden?.[0]?.webViewLink) return gefunden[0];
   }
+  const inhalt = await ffBlobAlsBase64(blob);
   for (let versuch = 0; versuch < 2; versuch++) {
     const ordner = await peBelegOrdnerFuer(e);
-    const meta = { name: peBelegDateiname(e), mimeType: 'image/jpeg', parents: [ordner], description: `Posteingang: ${e.Titel || ''}`, appProperties: { peId: e.ID } };
-    const grenze = 'pebeleg' + Math.random().toString(36).slice(2);
-    const roh = new Blob([
-      `--${grenze}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n`,
-      `--${grenze}\r\nContent-Type: image/jpeg\r\n\r\n`, blob, `\r\n--${grenze}--`,
-    ]);
     try {
-      return await peDrive('POST', PE_DRIVE_UPLOAD, null, { roh, typ: `multipart/related; boundary=${grenze}` });
+      return await api('drive.hochladen', {
+        name: peBelegDateiname(e), mimeType: 'image/jpeg', inhalt, ordnerId: ordner,
+        beschreibung: `Posteingang: ${e.Titel || ''}`, appProperties: { peId: e.ID },
+      });
     } catch (err) {
       // Ordner in Drive gelöscht → neu suchen/anlegen
       if (err.status === 404 && versuch === 0) { localStorage.removeItem('pe_drive_ordner'); continue; }
@@ -3578,7 +3478,7 @@ function peBelegeHochladen({ still = true } = {}) {
   if (_peBelegeLaeuft) return _peBelegeLaeuft;
   _peBelegeLaeuft = (async () => {
     const ids = Object.keys(peBelegeOffen());
-    if (!ids.length || !peDriveAn() || !peDriveRecht() || !LS.get('ff_google_token', null)) return;
+    if (!ids.length || !peDriveAn() || !googleBereit()) return;
     let fertig = 0;
     for (const id of ids) {
       const e = peListe().find(x => x.ID === id);
@@ -3594,7 +3494,7 @@ function peBelegeHochladen({ still = true } = {}) {
         fertig++;
       } catch (err) {
         peBelegOffenSetzen(id, { versuche: (info?.versuche || 0) + 1, fehler: err.offline ? '' : err.message, ts: new Date().toISOString() });
-        if (err.offline) break; // später nachholen
+        if (err.offline || err.verbindung) break; // später nachholen
         if (info?.fehler !== err.message) ffLog('fehler', 'pe_eingang', `Beleg „${e.Titel}“ hochladen: ${err.message} – wird wiederholt.`);
       }
     }
@@ -3615,7 +3515,7 @@ async function peBelegVormerken(id, bild) {
     return;
   }
   peRenderAlles();
-  if (!peDriveRecht()) { showToast('Beleg wartet – Drive unter ⚙ freigeben.', 5000); return; }
+  if (!peDriveRecht()) { showToast('Beleg wartet – Google-Verbindung unter ⚙ einrichten.', 5000); return; }
   await peBelegeHochladen({ still: false });
 }
 
@@ -3627,7 +3527,7 @@ function peRenderBelegInfo(e) {
     if (!peBild) { el.innerHTML = ''; return; }
     el.innerHTML = !peDriveAn() ? '📎 Drive-Ablage ist aus – nur der Text wird gespeichert.'
       : peDriveRecht() ? '📎 Das Foto wird als Beleg in Google Drive abgelegt.'
-      : '📎 Das Foto wird als Beleg abgelegt, sobald Drive unter ⚙ freigegeben ist.';
+      : '📎 Das Foto wird als Beleg abgelegt, sobald die Google-Verbindung unter ⚙ eingerichtet ist.';
     return;
   }
   const offen = peBelegeOffen()[e.ID];
@@ -3640,15 +3540,14 @@ function peRenderBelegInfo(e) {
 function peRenderBelegKarte() {
   const el = document.getElementById('peBelegInhalt');
   if (!el) return;
-  const an = peDriveAn(), recht = peDriveRecht(), verbunden = isGoogleConnected();
+  const an = peDriveAn(), recht = peDriveRecht(), verbunden = googleBereit();
   const ordner = LS.get('pe_drive_ordner', {}).posteingang;
   const offen = Object.values(peBelegeOffen());
   const freigaben = LS.get('pe_drive', {}).freigaben || [];
   el.innerHTML = `
     <label class="pe-schalter"><input type="checkbox" id="peDriveAn"${an ? ' checked' : ''} /> Fotos als Beleg in Google Drive ablegen</label>
     ${an ? `
-    <div class="pe-status-zeile"><span>Drive-Zugriff</span>${recht ? '<span class="ok-text">✓ erlaubt</span>' : `<button type="button" class="connect-btn" id="peDriveRechtBtn">Drive freigeben</button>`}</div>
-    ${recht ? '' : '<p class="pe-text muted">Google fragt einmal neu nach deiner Zustimmung. Die App bekommt nur Zugriff auf Dateien, die sie selbst anlegt (Recht „drive.file“) – deine übrigen Drive-Dateien sieht sie nicht. Bitte im Google-Fenster alle Haken setzen.</p>'}
+    <div class="pe-status-zeile"><span>Drive-Zugriff</span>${recht ? '<span class="ok-text">✓ über Google-Verbindung</span>' : '<span class="warn-text">Google-Verbindung oben einrichten</span>'}</div>
     <div class="pe-status-zeile"><span>Ordner</span>${ordner
       ? `<a class="connect-btn secondary" href="https://drive.google.com/drive/folders/${encodeURIComponent(ordner)}" target="_blank" rel="noopener">FamilyManager/Posteingang ↗</a>`
       : `<button type="button" class="connect-btn secondary" id="peOrdnerBtn"${recht && verbunden ? '' : ' disabled'}>Ordner anlegen</button>`}</div>
@@ -3667,8 +3566,6 @@ function peRenderBelegKarte() {
     peRenderBelegKarte();
     if (ev.target.checked) peBelegeHochladen({ still: false });
   };
-  const rb = document.getElementById('peDriveRechtBtn');
-  if (rb) rb.onclick = () => connectGoogle(FF_SCOPE_DRIVE_DATEI);
   const ob = document.getElementById('peOrdnerBtn');
   if (ob) ob.onclick = async () => {
     try { await peDriveOrdner(); showToast('Ordner bereit ✓'); }
@@ -3684,7 +3581,7 @@ async function peOrdnerFreigeben(mail) {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { showToast('Bitte eine gültige E-Mail-Adresse eingeben.'); return; }
   try {
     const ordner = await peDriveOrdner();
-    await peDrive('POST', `${PE_DRIVE_API}/files/${encodeURIComponent(ordner)}/permissions?sendNotificationEmail=true&fields=id`, { role: 'reader', type: 'user', emailAddress: mail });
+    await api('drive.freigeben', { dateiId: ordner, email: mail, rolle: 'reader' });
     const d = LS.get('pe_drive', {});
     LS.set('pe_drive', { ...d, freigaben: [...new Set([...(d.freigaben || []), mail])] });
     ffLog('info', 'pe_eingang', 'Belege-Ordner freigegeben.');
@@ -3709,10 +3606,9 @@ ffHooks.zusatzSyncZeilen = () => {
 
 /* ===== SEKTION: Einstellungen & Einrichtung ===== */
 function peRenderEinstellungen() {
-  const verbunden = isGoogleConnected();
-  document.getElementById('peGoogleStatus').innerHTML = verbunden
-    ? '<span class="ok-text">✓ Verbunden</span>' : '<span class="warn-text">Nicht verbunden</span>';
-  document.getElementById('peGoogleBtn').textContent = verbunden ? 'Erneut verbinden' : 'Verbinden';
+  // Formular nicht neu zeichnen, während darin getippt wird
+  const gv = document.getElementById('peGoogleVerbindung');
+  if (gv && !gv.contains(document.activeElement)) ffRenderGoogleVerbindung(gv);
 
   const el = document.getElementById('peSheetInhalt');
   const id = peSheetId();
@@ -3749,7 +3645,7 @@ function peRenderEinstellungen() {
 let _peAnlegenLaeuft = false;
 async function peLegeSheetAn() {
   if (_peAnlegenLaeuft) return;
-  if (!(await stelleGoogleTokenSicher())) { showToast('Bitte zuerst bei Google auf "Verbinden" tippen.'); return; }
+  if (!googleBereit()) { showToast('Bitte zuerst die Google-Verbindung einrichten.'); return; }
   _peAnlegenLaeuft = true;
   try {
     // Erst nachsehen, ob ein anderes Gerät inzwischen ein Sheet angelegt hat
@@ -3761,17 +3657,8 @@ async function peLegeSheetAn() {
       return;
     }
     showToast('Lege Posteingang-Sheet an…');
-    const res = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        properties: { title: PE_SHEET_TITEL, locale: 'de_DE' },
-        sheets: [{ properties: { title: PE_TAB, gridProperties: { frozenRowCount: 1 } } }],
-      }),
-    });
-    await pruefeSheetsAntwort(res);
-    const neu = await res.json();
-    sdSetzeKonfig({ PosteingangSheetID: neu.spreadsheetId });
+    const neu = await api('sheet.neu', { titel: PE_SHEET_TITEL, tabs: [PE_TAB] });
+    sdSetzeKonfig({ PosteingangSheetID: neu.id });
     ffLog('info', 'pe_eingang', 'Neues Posteingang-Sheet angelegt.');
     await synchronisiereBereich('pe_eingang');
     peRenderAlles();
@@ -3787,7 +3674,7 @@ async function peLegeSheetAn() {
 async function peVerbindeSheet(roh) {
   const id = extrahiereSheetId(roh);
   if (!id) { showToast('Bitte Link oder ID einfügen.'); return; }
-  if (!(await stelleGoogleTokenSicher())) { showToast('Bitte zuerst bei Google auf "Verbinden" tippen.'); return; }
+  if (!googleBereit()) { showToast('Bitte zuerst die Google-Verbindung einrichten.'); return; }
   sdSetzeKonfig({ PosteingangSheetID: id });
   ffLog('info', 'pe_eingang', 'Vorhandenes Posteingang-Sheet verbunden.');
   await synchronisiereBereich('pe_eingang');
@@ -3801,6 +3688,13 @@ function peAbgleich() {
   if (_peAbgleichLaeuft) return _peAbgleichLaeuft;
   _peAbgleichLaeuft = (async () => {
     try {
+      if (!googleBereit()) return;
+      // Alle Tabs (Stammdaten + Posteingang) in EINEM Aufruf vorladen
+      try { await ffInitLaden(); }
+      catch (err) {
+        if (err.verbindung || err.offline) return; // bereits sichtbar gemeldet
+        ffLog('fehler', 'pe_eingang', `Laden: ${err.message}`);
+      }
       await synchronisiereStammdaten();
       if (peSheetId()) await synchronisiereBereich('pe_eingang');
       await peRueckkopplung();
@@ -3836,7 +3730,6 @@ function peSetup() {
   document.getElementById('peTyp').onchange = () => { peTermineSichtbarkeit(); peRenderKalenderWahl(null); };
   document.getElementById('peTerminPlus').onclick = peTerminHinzufuegen;
   document.getElementById('pePerson').onchange = () => peRenderKalenderWahl(null);
-  document.getElementById('peGoogleBtn').onclick = () => connectGoogle();
   document.getElementById('peMaske').addEventListener('click', (ev) => { if (ev.target.id === 'peMaske') peSchliesseMaske(); });
   setupSyncPanel();
 }
@@ -3851,18 +3744,11 @@ function peInit() {
   ffPruefeCoreVersion();
   peRenderAlles();
   peRegistriereServiceWorker();
-  const warte = setInterval(() => {
-    if (window.google && window.google.accounts) {
-      clearInterval(warte);
-      initGoogleAuth();
-      if (isGoogleConnected()) peAbgleich();
-      else peRenderAlles();
-    }
-  }, 200);
+  if (googleBereit()) peAbgleich();
   // Beim Zurückkehren in die App neu abgleichen (max. alle 2 Minuten)
   let letzter = 0;
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible' || !isGoogleConnected()) return;
+    if (document.visibilityState !== 'visible' || !googleBereit()) return;
     if (Date.now() - letzter < 2 * 60 * 1000) return;
     letzter = Date.now();
     peAbgleich();

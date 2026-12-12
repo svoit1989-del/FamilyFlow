@@ -1860,22 +1860,26 @@ select.modal-input { background: #fff; }
       <div class="card">
         <div class="card-label">Verbindungen</div>
 
-        <!-- Google -->
+        <!-- Google-Verbindung (Apps Script, siehe apps-script/ANLEITUNG.md) -->
+        <div class="connect-row" style="display:block;">
+          <div class="connect-name">🔑 Google-Verbindung</div>
+          <div id="googleVerbindung"></div>
+        </div>
+
+        <!-- Google Kalender & Tasks -->
         <div class="connect-row">
           <div class="connect-info">
             <div class="connect-name">📅 Google Kalender &amp; Tasks</div>
             <div class="connect-status" id="googleStatus">Nicht verbunden</div>
           </div>
-          <button class="connect-btn" id="googleConnectBtn">Verbinden</button>
+          <button class="connect-btn secondary" id="googleConnectBtn" title="Termine und Aufgaben neu laden">↻</button>
         </div>
         <div id="kalenderAuswahlWrap" style="display:none;">
           <div class="kalender-auswahl-hint">Personen:</div>
           <div id="personenListe" class="personen-liste"></div>
           <div class="kalender-auswahl-hint">Kalender · Person · 💼 = Arbeit:</div>
           <div id="kalenderAuswahlListe" class="kalender-auswahl-liste"></div>
-          <div class="kalender-auswahl-hint" style="margin-top:14px;">Weitere Google-Konten (nur Kalender):</div>
-          <div id="zusatzKontenListe"></div>
-          <button type="button" class="konto-add-btn" id="googleKontoHinzuBtn">+ Weiteres Google-Konto</button>
+          <div class="kalender-auswahl-hint" style="margin-top:14px;">Kalender eines anderen Google-Kontos: dort in Google Kalender unter „Einstellungen und Freigabe“ für dein Konto freigeben – dann erscheint er oben in der Liste.</div>
         </div>
 
         <!-- Trello -->
@@ -1976,7 +1980,7 @@ select.modal-input { background: #fff; }
 
       <div class="card" id="backupCard">
         <div class="card-label">💾 Datensicherung</div>
-        <p class="reset-hint">Sichert alle Daten dieses Geräts (Vorrat, Wartung, Regeln, Einkauf, Essensplan, Einstellungen) als Datei. Zugangsdaten (Trello-Token, Google-Anmeldung) werden aus Sicherheitsgründen nicht gesichert.</p>
+        <p class="reset-hint">Sichert alle Daten dieses Geräts (Vorrat, Wartung, Regeln, Einkauf, Essensplan, Einstellungen) als Datei. Zugangsdaten (Trello-Token, Google-Verbindung) werden aus Sicherheitsgründen nicht gesichert.</p>
         <div class="backup-status" id="backupStatus"></div>
         <div class="backup-aktionen">
           <button type="button" class="connect-btn" id="backupExportBtn">⬇ Backup herunterladen</button>
@@ -2289,9 +2293,8 @@ select.modal-input { background: #fff; }
     </button>
   </nav>
 
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script>
-/* ===== FF-CORE v1.5 · SEKTION: Basis ===== */
+/* ===== FF-CORE v2.0 · SEKTION: Basis ===== */
 // ══════════════════════════════════════════════════════════════
 // FF-CORE: gemeinsamer Kern von FamilyFlow (index.html) und Posteingang
 // (posteingang.html). Dieser <script>-Block ist in BEIDEN Dateien
@@ -2303,7 +2306,7 @@ select.modal-input { background: #fff; }
 //  • Die App stellt showToast(text, ms) bereit.
 //  • Die App setzt ffApp.name / ffApp.version.
 //  • Die App hängt sich über ffHooks ein (alle optional):
-//      googleVerbunden()                 – nach erfolgreicher Google-Anmeldung
+//      googleVerbunden()                 – nach erfolgreichem Test der Google-Verbindung
 //      statusGeaendert()                 – Verbindungsanzeige auffrischen
 //      offeneNachreichen()               – zusätzliche eigene Warteschlangen senden
 //      zusatzOffen() → {name:true}       – zusätzliche offene Bereiche
@@ -2311,7 +2314,7 @@ select.modal-input { background: #fff; }
 //      allesSynchronisieren()            – "Jetzt synchronisieren" (sonst alle Bereiche)
 //      nachSyncAnzeigen()                – Ansichten nach "Jetzt synchronisieren"
 //      nachStammdatenAbgleich(tab, items)– nach Abgleich eines Stammdaten-Tabs
-const FF_CORE_VERSION = '1.5';
+const FF_CORE_VERSION = '2.0';
 const ffApp = { name: 'App', version: '' };
 const ffHooks = {};
 function ffVersionText() {
@@ -2354,112 +2357,182 @@ function extrahiereSheetId(raw) {
   const m = t.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
   return m ? m[1] : t;
 }
-// Google Client-ID ist öffentlich und darf im Code stehen (OAuth-Standard).
-const GOOGLE_CLIENT_ID = '936464755463-i9a3gjjmn6pdfn1eu85tqhv8nvos2njn.apps.googleusercontent.com';
-const GOOGLE_SCOPES = [
-  'https://www.googleapis.com/auth/calendar.readonly',
-  'https://www.googleapis.com/auth/calendar.events', // Termine anlegen (Posteingang) – nur Ereignisse, keine Kalender-Einstellungen
-  'https://www.googleapis.com/auth/tasks', // Vollzugriff (nicht nur readonly) -- nötig fürs Zurückschreiben beim Abhaken
-  'https://www.googleapis.com/auth/spreadsheets', // Vorrat + Wartung werden über Google Sheets synchronisiert
-].join(' ');
-// Zusätzliche Rechte, die nur bei Bedarf angefragt werden (z. B. Drive für
-// Belege im Posteingang). Wer sie nie aktiviert, muss nicht neu zustimmen.
-// ff_scope_extra merkt sich, was erteilt wurde – stille Erneuerungen fragen
-// dann dieselben Rechte an.
-function ffScopes() {
-  return [GOOGLE_SCOPES, ...LS.get('ff_scope_extra', [])].join(' ');
+/* ----- FF-CORE · Google-Verbindung (api) ----- */
+// Alle Google-Zugriffe (Kalender, Tasks, Sheets, Drive) laufen über eine
+// Google-Apps-Script-Web-App, die als Konto des Besitzers läuft
+// (apps-script/Code.gs). Keine Anmeldung im Browser, kein Token, das nach
+// einer Stunde abläuft. Web-App-URL und Schlüssel stehen NUR in localStorage
+// (ff_api) – nie im Code (das Repo ist öffentlich) und nicht im Backup.
+//   api(aktion, daten) → daten der Antwort; wirft Error mit
+//     .status  (HTTP-Status von Google bzw. 401 = Schlüssel falsch)
+//     .offline (keine Verbindung / nicht eingerichtet → später nachholen)
+const FF_API_TIMEOUT_MS = 60000;
+const FF_API_URL_MUSTER = /^https:\/\/script\.google\.com\/(?:a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/;
+function apiConfig() {
+  const c = LS.get('ff_api', null);
+  return c && c.url && c.schluessel ? c : null;
 }
-let googleTokenClient = null;
-let googleAccessToken = LS.get('ff_google_token', null); // { token, expiresAt }
-function isGoogleConnected() {
-  return googleAccessToken && googleAccessToken.expiresAt > Date.now();
+function apiConfigSpeichern(url, schluessel) {
+  url = String(url || '').trim();
+  schluessel = String(schluessel || '').trim();
+  if (!url && !schluessel) { localStorage.removeItem('ff_api'); localStorage.removeItem('ff_api_status'); return null; }
+  if (!FF_API_URL_MUSTER.test(url)) throw new Error('Die Web-App-URL muss so aussehen: https://script.google.com/macros/s/…/exec');
+  if (schluessel.length < 16) throw new Error('Der Schlüssel ist zu kurz (mind. 16 Zeichen).');
+  LS.set('ff_api', { url, schluessel });
+  localStorage.removeItem('ff_api_status');
+  return apiConfig();
 }
-function initGoogleAuth() {
-  if (!window.google || !window.google.accounts) {
-    console.warn('Google Identity Script noch nicht geladen.');
-    return;
+// Ist die Google-Verbindung eingerichtet? (ersetzt die frühere Anmeldung)
+function googleBereit() { return !!apiConfig(); }
+
+function apiStatusSetzen(teil) {
+  LS.set('ff_api_status', { ...LS.get('ff_api_status', {}), ...teil });
+}
+// Verbindungsfehler (nicht erreichbar, Schlüssel falsch, falsch bereitgestellt):
+// sichtbar machen – Fehlerlog + Hinweis, höchstens einmal je Minute.
+let _apiLetzterHinweis = { text: '', zeit: 0 };
+function apiVerbindungsFehler(grund, { offline = false, status = 0 } = {}) {
+  const text = `Google-Verbindung fehlgeschlagen: ${grund}`;
+  const e = new Error(text);
+  e.offline = offline;
+  e.status = status;
+  e.verbindung = true;
+  apiStatusSetzen({ fehler: text, fehlerZeit: new Date().toISOString() });
+  const jetzt = Date.now();
+  if (_apiLetzterHinweis.text !== text || jetzt - _apiLetzterHinweis.zeit > 60000) {
+    _apiLetzterHinweis = { text, zeit: jetzt };
+    ffLog(offline && navigator.onLine === false ? 'info' : 'fehler', 'google', text);
+    if (!_ffSeiteVerlassen) showToast(navigator.onLine === false ? 'Offline – Änderungen werden später übertragen.' : text, 6000);
   }
-  googleTokenClient = google.accounts.oauth2.initTokenClient({
-    client_id: GOOGLE_CLIENT_ID,
-    scope: GOOGLE_SCOPES,
-    callback: (resp) => {
-      // Stille Erneuerung (stelleGoogleTokenSicher) wartet auf dieses Ergebnis
-      const warter = _tokenErneuerungWarter;
-      _tokenErneuerungWarter = null;
+  renderConnectionsSicher();
+  return e;
+}
 
-      if (resp.error) {
-        console.error('Google Auth Fehler:', resp);
-        if (warter) { warter(false); return; }
-        showToast('Google-Anmeldung fehlgeschlagen.');
-        return;
-      }
-      // Abgelehnte Zusatzrechte nicht weiter anfragen (sonst scheitert jede stille Erneuerung)
-      const erteilt = String(resp.scope || '').split(/\s+/);
-      const extra = LS.get('ff_scope_extra', []);
-      if (resp.scope && extra.some(x => !erteilt.includes(x))) LS.set('ff_scope_extra', extra.filter(x => erteilt.includes(x)));
-      googleAccessToken = {
-        token: resp.access_token,
-        expiresAt: Date.now() + (resp.expires_in * 1000) - 60000,
-        scope: resp.scope || '', // tatsächlich erteilte Rechte (Nutzer kann einzelne abwählen)
-      };
-      LS.set('ff_google_token', googleAccessToken);
-      if (warter) { warter(true); renderConnectionsSicher(); return; }
-      ffHooks.googleVerbunden?.();
-    },
-    error_callback: () => {
-      // z.B. Popup blockiert/geschlossen -> wartende Erneuerung beenden
-      const warter = _tokenErneuerungWarter;
-      _tokenErneuerungWarter = null;
-      if (warter) warter(false);
-    },
+async function api(aktion, daten = {}) {
+  const c = apiConfig();
+  if (!c) {
+    const e = new Error('Google-Verbindung ist nicht eingerichtet (Einstellungen → Google-Verbindung).');
+    e.offline = true;
+    e.nichtEingerichtet = true;
+    throw e;
+  }
+  const abbruch = new AbortController();
+  const uhr = setTimeout(() => abbruch.abort(), FF_API_TIMEOUT_MS);
+  let res, text = '';
+  try {
+    // text/plain: keine CORS-Vorabanfrage (die Apps Script nicht beantwortet)
+    res = await fetch(c.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ schluessel: c.schluessel, aktion, daten }),
+      signal: abbruch.signal,
+      cache: 'no-store',
+    });
+    text = await res.text();
+  } catch (err) {
+    throw apiVerbindungsFehler(err.name === 'AbortError' ? 'Zeitüberschreitung' : 'Server nicht erreichbar', { offline: true });
+  } finally {
+    clearTimeout(uhr);
+  }
+  let json = null;
+  try { json = JSON.parse(text); } catch (_) { json = null; }
+  if (!json || typeof json.ok !== 'boolean') {
+    throw apiVerbindungsFehler(res.ok
+      ? 'unerwartete Antwort – ist die Web-App mit Zugriff „Jeder“ bereitgestellt und die URL vollständig?'
+      : `HTTP ${res.status}`, { status: res.status });
+  }
+  if (!json.ok) {
+    if (json.status === 401 || /SCHLUESSEL/.test(json.fehler || '')) throw apiVerbindungsFehler(json.fehler, { status: json.status });
+    const e = new Error(json.fehler || 'Unbekannter Fehler im Google-Backend');
+    e.status = json.status || 500;
+    throw e;
+  }
+  const st = LS.get('ff_api_status', {});
+  if (st.fehler || !st.ok || Date.now() - Date.parse(st.ok) > 60000) {
+    apiStatusSetzen({ ok: new Date().toISOString(), fehler: '' });
+    if (st.fehler) renderConnectionsSicher();
+  }
+  return json.daten;
+}
+
+// Blob → Base64 (für drive.hochladen)
+function ffBlobAlsBase64(blob) {
+  return new Promise((ok, fehler) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(',')[1] || '');
+    r.onerror = () => fehler(r.error || new Error('Datei konnte nicht gelesen werden'));
+    r.readAsDataURL(blob);
   });
 }
-// Google-Anmeldungen gelten nur ~1 Stunde. Vor jedem Schreiben ins Sheet
-// wird geprüft und bei Bedarf still erneuert (ohne erneute Zustimmung).
-// Gibt true zurück, wenn ein gültiges Token vorliegt.
-let _tokenErneuerungWarter = null;
-let _tokenErneuerungLaeuft = null;
-function stelleGoogleTokenSicher() {
-  if (isGoogleConnected()) return Promise.resolve(true);
-  if (!googleTokenClient || !LS.get('ff_google_token', null)) return Promise.resolve(false); // nie verbunden
-  if (_tokenErneuerungLaeuft) return _tokenErneuerungLaeuft; // nur eine Erneuerung gleichzeitig
 
-  _tokenErneuerungLaeuft = new Promise(resolve => {
-    const fertig = ok => { _tokenErneuerungLaeuft = null; resolve(ok); };
-    _tokenErneuerungWarter = fertig;
+// Karte „Google-Verbindung“ (Einstellungen beider Apps)
+function ffStatusTextGoogle() {
+  if (!googleBereit()) return { text: 'Nicht eingerichtet', klasse: '' };
+  const st = LS.get('ff_api_status', {});
+  if (st.fehler) return { text: '⚠ ' + st.fehler, klasse: 'sync-warnung' };
+  if (st.ok) return { text: `Verbunden ✓${st.konto ? ' (' + st.konto + ')' : ''}`, klasse: 'connected' };
+  return { text: 'Eingerichtet – noch nicht getestet', klasse: '' };
+}
+function ffRenderGoogleVerbindung(el) {
+  if (!el) return;
+  const c = LS.get('ff_api', null) || {};
+  const st = ffStatusTextGoogle();
+  el.innerHTML = `
+    <div class="connect-status ${st.klasse}" id="ffgStatus" style="margin-bottom:8px;">${escHtml(st.text)}</div>
+    <label style="display:block;font-size:.75rem;font-weight:700;margin:6px 0 3px;">Web-App-URL</label>
+    <input class="modal-input" id="ffgUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+      placeholder="https://script.google.com/macros/s/…/exec" value="${escHtml(c.url || '')}" />
+    <label style="display:block;font-size:.75rem;font-weight:700;margin:8px 0 3px;">Schlüssel</label>
+    <input class="modal-input" id="ffgSchluessel" type="password" autocomplete="off" spellcheck="false"
+      placeholder="geheimer Schlüssel aus dem Apps Script" value="${escHtml(c.schluessel || '')}" />
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">
+      <button type="button" class="connect-btn" id="ffgSpeichern">Speichern</button>
+      <button type="button" class="connect-btn secondary" id="ffgTesten"${googleBereit() ? '' : ' disabled'}>Verbindung testen</button>
+      ${googleBereit() ? '<button type="button" class="connect-btn secondary" id="ffgEntfernen">Entfernen</button>' : ''}
+    </div>
+    <div style="font-size:.72rem;opacity:.75;margin-top:8px;line-height:1.4;">URL und Schlüssel bleiben nur auf diesem Gerät (nicht im Code, nicht im Backup). Einrichtung: apps-script/ANLEITUNG.md im Repo.</div>`;
+  const zeige = () => ffRenderGoogleVerbindung(el);
+  const testen = async () => {
+    const statusEl = el.querySelector('#ffgStatus');
+    statusEl.textContent = 'Teste…';
+    statusEl.className = 'connect-status';
     try {
-      googleTokenClient.requestAccessToken({ prompt: '', scope: ffScopes() });
-    } catch (e) {
-      _tokenErneuerungWarter = null; fertig(false); return;
+      const p = await api('ping');
+      apiStatusSetzen({ ok: new Date().toISOString(), fehler: '', konto: p.konto || '', version: p.version || '' });
+      showToast(`Google-Verbindung ✓ ${p.konto || ''}`);
+      zeige();
+      renderConnectionsSicher();
+      return true;
+    } catch (err) {
+      if (!err.verbindung) apiStatusSetzen({ fehler: `Google-Verbindung fehlgeschlagen: ${err.message}` });
+      if (!err.verbindung) showToast(`Google-Verbindung fehlgeschlagen: ${err.message}`, 6000);
+      zeige();
+      return false;
     }
-    // Sicherheitsnetz, falls Google gar nicht antwortet
-    setTimeout(() => {
-      if (_tokenErneuerungWarter === fertig) { _tokenErneuerungWarter = null; fertig(false); }
-    }, 20000);
-  });
-  return _tokenErneuerungLaeuft;
+  };
+  el.querySelector('#ffgSpeichern').onclick = async () => {
+    try { apiConfigSpeichern(el.querySelector('#ffgUrl').value, el.querySelector('#ffgSchluessel').value); }
+    catch (err) { showToast(err.message, 6000); return; }
+    if (!googleBereit()) { showToast('Google-Verbindung entfernt.'); zeige(); renderConnectionsSicher(); return; }
+    if (await testen()) ffHooks.googleVerbunden?.();
+  };
+  const tb = el.querySelector('#ffgTesten');
+  if (tb) tb.onclick = testen;
+  const eb = el.querySelector('#ffgEntfernen');
+  if (eb) eb.onclick = () => {
+    if (!confirm('Google-Verbindung auf diesem Gerät entfernen?\n(Die Daten in Google bleiben erhalten.)')) return;
+    apiConfigSpeichern('', '');
+    zeige();
+    renderConnectionsSicher();
+  };
 }
+
+// Reste der früheren Google-Anmeldung entfernen (einmalig, unschädlich)
+['ff_google_token', 'ff_scope_extra'].forEach(k => localStorage.removeItem(k));
 // Sync-/Verbindungsstatus hat sich geändert → Anzeigen auffrischen
 function renderConnectionsSicher() {
   ffHooks.statusGeaendert?.();
   renderSyncPanelSicher();
-}
-// Wurde ein bestimmtes Recht erteilt? Ältere gespeicherte Anmeldungen ohne
-// Rechte-Angabe zählen als "nicht erteilt" → einmal neu verbinden.
-const FF_SCOPE_KALENDER_SCHREIBEN = 'https://www.googleapis.com/auth/calendar.events';
-// Drive nur für Dateien, die die App selbst anlegt (Belege im Posteingang)
-const FF_SCOPE_DRIVE_DATEI = 'https://www.googleapis.com/auth/drive.file';
-function ffHatScope(scope) {
-  return String(googleAccessToken?.scope || LS.get('ff_google_token', null)?.scope || '').split(/\s+/).includes(scope);
-}
-// zusatz: weiteres Recht (z. B. FF_SCOPE_DRIVE_DATEI) mit anfragen
-function connectGoogle(zusatz) {
-  if (!googleTokenClient) { showToast('Google-Login wird noch geladen…'); return; }
-  if (zusatz) {
-    const extra = LS.get('ff_scope_extra', []);
-    if (!extra.includes(zusatz)) LS.set('ff_scope_extra', [...extra, zusatz]);
-  }
-  googleTokenClient.requestAccessToken({ scope: ffScopes() });
 }
 // Datum-Helfer: TT.MM.JJJJ (Sheet-Anzeige) <-> YYYY-MM-DD (interne Nutzung,
 // gleiches Format wie überall sonst in der App).
@@ -2475,34 +2548,6 @@ function datumVonSheet(sheetDatum) {
   const jahr = m[3].length === 2 ? '20' + m[3] : m[3];
   return `${jahr}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
 }
-// Ermittelt den tatsächlich zu nutzenden Tab-Namen: bevorzugt den
-// gewünschten Namen ("Vorrat"/"Wartung"); existiert der im Spreadsheet
-// nicht (z.B. heißt er noch "Tabellenblatt1"), wird der ERSTE Tab genommen.
-const _tabNameCache = {};
-// Übersetzt Fehlerantworten der Sheets-API in verständliche Hinweise mit Lösung.
-async function pruefeSheetsAntwort(res) {
-  if (res.ok) return;
-  let detail = '';
-  try { detail = (await res.json())?.error?.message || ''; } catch (e) {}
-  const s = res.status;
-  let text;
-  if (s === 401) {
-    text = 'Google-Anmeldung abgelaufen – bitte ↻ tippen oder Google neu verbinden.';
-  } else if (s === 403 && /has not been used|is disabled|SERVICE_DISABLED|not been enabled/i.test(detail)) {
-    text = 'Die Google Sheets API ist im Google-Cloud-Projekt nicht aktiviert – Cloud Console → APIs & Dienste → Bibliothek → "Google Sheets API" → Aktivieren.';
-  } else if (s === 403 && /scope|insufficient/i.test(detail)) {
-    text = 'Fehlende Berechtigung für Google Sheets – bitte bei Google "Trennen" und neu "Verbinden".';
-  } else if (s === 403) {
-    text = 'Kein Zugriff auf dieses Sheet – gehört es zu einem anderen Google-Konto? Freigeben oder Link prüfen.';
-  } else if (s === 404) {
-    text = 'Sheet nicht gefunden – bitte den Link unter Familie → Google Sheets prüfen.';
-  } else if (s === 400 && /not supported/i.test(detail)) {
-    text = 'Die Datei ist eine Excel-Datei (.xlsx). In Google Sheets "Datei → Als Google Tabellen speichern" wählen und den NEUEN Link eintragen.';
-  } else {
-    text = `Fehler ${s}${detail ? ': ' + detail : ''}`;
-  }
-  throw new Error(text);
-}
 // Letzten Fehler je Bereich merken -> bleibt unter Familie sichtbar
 function merkeSheetsFehler(bereich, text) {
   const f = LS.get('ff_sheets_fehler', {});
@@ -2511,63 +2556,7 @@ function merkeSheetsFehler(bereich, text) {
   LS.set('ff_sheets_fehler', f);
   renderConnectionsSicher();
 }
-// Gleichzeitige Anfragen für denselben Tab teilen sich EIN Ergebnis (sonst
-// könnten zwei Aufrufe denselben neuen Tab doppelt anlegen wollen).
-const _tabNameLaeuft = {};
-// exakt = true: Tab muss genau so heißen, sonst wird er angelegt (kein
-// Ausweichen auf den ersten Tab).
-function ermittleTabName(spreadsheetId, bevorzugt, exakt = false) {
-  const cacheKey = spreadsheetId + '|' + bevorzugt;
-  if (_tabNameCache[cacheKey]) return Promise.resolve(_tabNameCache[cacheKey]);
-  if (!_tabNameLaeuft[cacheKey]) {
-    _tabNameLaeuft[cacheKey] = ermittleTabNameIntern(spreadsheetId, bevorzugt, exakt)
-      .finally(() => { delete _tabNameLaeuft[cacheKey]; });
-  }
-  return _tabNameLaeuft[cacheKey];
-}
-async function ermittleTabNameIntern(spreadsheetId, bevorzugt, exakt = false) {
-  const cacheKey = spreadsheetId + '|' + bevorzugt;
-
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties.title`;
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${googleAccessToken.token}` } });
-  await pruefeSheetsAntwort(res);
-  const data = await res.json();
-  const titel = (data.sheets || []).map(s => s.properties.title);
-  if (!titel.length) throw new Error('Spreadsheet hat keine Tabs.');
-
-  const treffer = titel.find(t => t.trim().toLowerCase() === bevorzugt.toLowerCase());
-  if (treffer) { _tabNameCache[cacheKey] = treffer; return treffer; }
-
-  // "Regeln" ist ein fester Zusatz-Tab: NIE auf einen anderen Tab ausweichen
-  // (sonst würden die Wartungsdaten überschrieben), sondern neu anlegen.
-  if (exakt || TABS_NUR_EXAKT.includes(bevorzugt)) {
-    await legeSheetTabAn(spreadsheetId, bevorzugt);
-    _tabNameCache[cacheKey] = bevorzugt;
-    return bevorzugt;
-  }
-
-  // Rückfall auf den ersten Tab -- aber nie auf einen der festen Zusatz-Tabs
-  const reserviert = TABS_NUR_EXAKT.map(t => t.toLowerCase());
-  const rueckfall = titel.find(t => !reserviert.includes(t.trim().toLowerCase())) || titel[0];
-  _tabNameCache[cacheKey] = rueckfall;
-  return rueckfall;
-}
-const TABS_NUR_EXAKT = ['Regeln', 'Gegessen'];
-async function legeSheetTabAn(spreadsheetId, titel) {
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ requests: [{ addSheet: { properties: { title: titel } } }] }),
-  });
-  await pruefeSheetsAntwort(res);
-}
-// Tab-Namen mit Leerzeichen/Sonderzeichen müssen in A1-Notation in
-// einfache Anführungszeichen gesetzt werden: 'Tabellenblatt 1'!A1
-function a1(tab, bereich = '') {
-  return `'${tab.replace(/'/g, "''")}'${bereich ? '!' + bereich : ''}`;
-}
-/* ===== FF-CORE v1.5 · SEKTION: Sync-Schicht ===== */
+/* ===== FF-CORE v2.0 · SEKTION: Sync-Schicht ===== */
 // ══════════════════════════════════════════════════════════════
 // Tabellen-agnostische Zeilen-Synchronisation zwischen localStorage und
 // Google Sheets. Wird in FamilyFlow UND (später) posteingang.html identisch
@@ -2733,54 +2722,35 @@ function spaltenIndex(kopf, spalten) {
   return spalten.map((s, i) => { const j = k.indexOf(s.toLowerCase()); return j >= 0 ? j : (hatKopf ? -1 : i); });
 }
 
-// Liest einen Tab roh. UNFORMATTED_VALUE: Zahlen kommen als Zahl zurück
-// (nicht als "1,5" je nach Sheet-Gebietsschema), Datumswerte als Text.
-async function sheetsLeseTab(spreadsheetId, tab) {
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(tab))}`
-    + '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING';
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${googleAccessToken.token}` } });
-  await pruefeSheetsAntwort(res);
-  return (await res.json()).values || [];
+// Tabs werden über das Backend gelesen (sheet.lesen → { tab, werte, basis }).
+// Den tatsächlichen Tab-Namen ermittelt das Backend (gewünschter Name, sonst
+// erster Tab; bei tabExakt bzw. "Regeln"/"Gegessen" wird er angelegt).
+// Vorab geladene Inhalte (aus api('init') oder einer Konfliktantwort) werden
+// einmal verwendet, statt erneut zu lesen.
+const _ffSheetVorrat = {};
+function ffSheetVormerken(id, tab, ergebnis) {
+  if (ergebnis && Array.isArray(ergebnis.werte)) _ffSheetVorrat[id + '|' + tab] = { ...ergebnis, zeit: Date.now() };
+}
+function ffSheetLesen(id, tab, exakt = false) {
+  const k = id + '|' + tab;
+  const v = _ffSheetVorrat[k];
+  delete _ffSheetVorrat[k];
+  if (v && Date.now() - v.zeit < 2 * 60 * 1000) return Promise.resolve(v);
+  return api('sheet.lesen', { id, tab, exakt });
 }
 
-// Schreibt einen Tab komplett (Kopfzeile + Daten) und leert überzählige Zeilen.
-async function sheetsSchreibeTab(spreadsheetId, tab, alleZeilen, spaltenAnzahl) {
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(tab, 'A1'))}?valueInputOption=RAW`;
-  const res = await fetch(url, {
-    method: 'PUT',
-    headers: { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ values: alleZeilen }),
-  });
-  await pruefeSheetsAntwort(res);
-  const letzteSpalte = String.fromCharCode(64 + Math.min(26, Math.max(spaltenAnzahl, 1)));
-  const clearUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(tab, `A${alleZeilen.length + 1}:${letzteSpalte}5000`))}:clear`;
-  const clearRes = await fetch(clearUrl, { method: 'POST', headers: { Authorization: `Bearer ${googleAccessToken.token}` } })
-    .catch(e => ({ ok: false, status: 0, statusText: e.message }));
-  if (!clearRes.ok) ffLog('fehler', 'google', `Überzählige Zeilen in "${tab}" konnten nicht geleert werden (${clearRes.status || clearRes.statusText}).`);
-  LS.set('ff_sheets_zuletzt_geschrieben', new Date().toISOString());
-}
-
-// Schreibt nur einzelne Zeilen (per Zeilennummer) und hängt neue an.
-async function sheetsSchreibeZeilen(spreadsheetId, tab, updates, neu, spaltenAnzahl) {
-  const letzteSpalte = String.fromCharCode(64 + Math.min(26, Math.max(spaltenAnzahl, 1)));
-  const kopf = { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' };
-  if (updates.length) {
-    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchUpdate`, {
-      method: 'POST', headers: kopf,
-      body: JSON.stringify({
-        valueInputOption: 'RAW',
-        data: updates.map(u => ({ range: a1(tab, `A${u.nr}:${letzteSpalte}${u.nr}`), values: [u.zeile] })),
-      }),
-    });
-    await pruefeSheetsAntwort(res);
-  }
-  if (neu.length) {
-    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(a1(tab, 'A1'))}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
-      method: 'POST', headers: kopf, body: JSON.stringify({ values: neu }),
-    });
-    await pruefeSheetsAntwort(res);
-  }
-  LS.set('ff_sheets_zuletzt_geschrieben', new Date().toISOString());
+// App-Start: ALLES in einem Aufruf (api('init')). Die Inhalte aller
+// registrierten Sync-Bereiche (+ zusatzTabs) werden vorgemerkt; Kalender
+// und Aufgaben gibt die Antwort an die App zurück.
+async function ffInitLaden({ kalender = null, tasks = false, zusatzTabs = [] } = {}) {
+  const sheets = [];
+  const dazu = (t) => { if (t.id && !sheets.some(x => x.id === t.id && x.tab === t.tab)) sheets.push(t); };
+  Object.values(_syncBereiche).forEach(cfg => dazu({ id: cfg.sheetId(), tab: cfg.tab, exakt: !!cfg.tabExakt }));
+  zusatzTabs.forEach(dazu);
+  const antwort = await api('init', { kalender, tasks, sheets });
+  (antwort.sheets || []).forEach(x => { if (x.ergebnis) ffSheetVormerken(x.id, x.tab, x.ergebnis); });
+  apiStatusSetzen({ ok: new Date().toISOString(), fehler: '', konto: antwort.konto || '', version: antwort.version || '' });
+  return antwort;
 }
 
 // ── LOKALE ÄNDERUNGEN ERFASSEN ────────────────────────────────
@@ -2856,9 +2826,9 @@ async function _synchronisiere(name) {
   }
 
   erfasseLokaleAenderungen(name);
-  if (!(await stelleGoogleTokenSicher())) {
+  if (!googleBereit()) {
     if (offeneAenderungen(name)) {
-      showToast(`${cfg.label}: lokal gespeichert – wird beim nächsten Verbinden übertragen.`);
+      showToast(`${cfg.label}: lokal gespeichert – Google-Verbindung ist nicht eingerichtet.`);
     }
     setzeSyncStatus(name, { offline: true });
     renderConnectionsSicher();
@@ -2872,8 +2842,8 @@ async function _synchronisiere(name) {
 
   try {
     setzeSyncStatus(name, { laeuft: true });
-    const tab = await ermittleTabName(spreadsheetId, cfg.tab, !!cfg.tabExakt);
-    const roh = await sheetsLeseTab(spreadsheetId, tab);
+    const gelesen = await ffSheetLesen(spreadsheetId, cfg.tab, !!cfg.tabExakt);
+    const tab = gelesen.tab, roh = gelesen.werte || [];
 
     // Lokale Änderungen, die während des Lesens passiert sind, einbeziehen
     erfasseLokaleAenderungen(name);
@@ -2999,13 +2969,14 @@ async function _synchronisiere(name) {
 
     if (mussSchreiben) {
       if (lokalSignatur() !== signaturVorher) return 'nochmal';
-      // Unmittelbar vor dem Schreiben prüfen, ob ein anderes Gerät das
-      // Sheet inzwischen geändert hat -- dann neu zusammenführen.
-      const kontrolle = await sheetsLeseTab(spreadsheetId, tab);
-      if (JSON.stringify(kontrolle) !== JSON.stringify(roh)) return 'nochmal';
-      if (lokalSignatur() !== signaturVorher) return 'nochmal';
-      if (komplett) await sheetsSchreibeTab(spreadsheetId, tab, [cfg.spalten, ...ausgabe.map(a => a.zeile)], n);
-      else await sheetsSchreibeZeilen(spreadsheetId, tab, updates, neu, n);
+      // Das Backend prüft unter Sperre, ob ein anderes Gerät den Tab seit dem
+      // Lesen geändert hat (basis). Dann wird nicht geschrieben, sondern mit
+      // dem mitgelieferten aktuellen Inhalt neu zusammengeführt.
+      const r = komplett
+        ? await api('sheet.schreiben', { id: spreadsheetId, tab, werte: [cfg.spalten, ...ausgabe.map(a => a.zeile)], spalten: n, basis: gelesen.basis })
+        : await api('sheet.zeilen', { id: spreadsheetId, tab, updates, neu, spalten: n, basis: gelesen.basis });
+      if (r && r.konflikt) { ffSheetVormerken(spreadsheetId, cfg.tab, r); return 'nochmal'; }
+      LS.set('ff_sheets_zuletzt_geschrieben', new Date().toISOString());
     }
 
     // Während des Schreibens lokal geändert? Dann nicht überschreiben,
@@ -3045,6 +3016,11 @@ async function _synchronisiere(name) {
     return true;
   } catch (err) {
     console.error(`${cfg.label}: Abgleich mit Sheets fehlgeschlagen:`, err);
+    if (err.verbindung || err.offline) {
+      // Verbindungsproblem wurde bereits sichtbar gemeldet; Änderungen bleiben in der Warteschlange
+      setzeSyncStatus(name, { offline: true });
+      return false;
+    }
     showToast(`${cfg.label}: ${err.message} (lokal gesichert)`, 8000);
     merkeSheetsFehler(name, err.message);
     return false;
@@ -3069,7 +3045,7 @@ function synchronisiereAlle() {
 }
 
 // Offene Änderungen automatisch nachreichen: wenn das Gerät wieder online
-// ist, und regelmäßig, solange die Google-Anmeldung gültig ist.
+// ist, und regelmäßig, solange die Google-Verbindung eingerichtet ist.
 function sendeOffeneAenderungen() {
   Object.keys(_syncBereiche).forEach(n => {
     if (_syncBereiche[n].sheetId() && offeneAenderungen(n)) synchronisiereBereich(n);
@@ -3080,7 +3056,7 @@ window.addEventListener('online', () => {
   ffLog('info', 'app', 'Wieder online – offene Änderungen werden übertragen.');
   sendeOffeneAenderungen();
 });
-setInterval(() => { if (isGoogleConnected() && navigator.onLine !== false) sendeOffeneAenderungen(); }, 60 * 1000);
+setInterval(() => { if (googleBereit() && navigator.onLine !== false) sendeOffeneAenderungen(); }, 60 * 1000);
 
 // Wird beim Backup-Import aufgerufen: Abgleichstand vergessen, damit der
 // nächste Abgleich nach den Übergangsregeln (siehe oben) läuft.
@@ -3153,8 +3129,8 @@ function renderSyncPanel() {
 }
 function setupSyncPanel() {
   document.getElementById('syncJetztBtn').onclick = async () => {
-    if (!(await stelleGoogleTokenSicher())) {
-      showToast('Google-Anmeldung nötig – bitte bei Google auf "Verbinden".');
+    if (!googleBereit()) {
+      showToast('Google-Verbindung ist nicht eingerichtet (Einstellungen → Google-Verbindung).');
       return;
     }
     showToast('Synchronisiere…');
@@ -3178,7 +3154,7 @@ function setupSyncPanel() {
 }
 /* ===== ENDE FF-CORE · SEKTION: Sync-Schicht ===== */
 
-/* ===== FF-CORE v1.5 · SEKTION: Stammdaten ===== */
+/* ===== FF-CORE v2.0 · SEKTION: Stammdaten ===== */
 // ══════════════════════════════════════════════════════════════
 // Zentrales Sheet "Stammdaten" für FamilyFlow und Posteingang. Jeder Tab ist
 // ein eigener Sync-Bereich (sd_<tab>) und liegt lokal unter localStorage
@@ -3450,7 +3426,7 @@ function personInfo(pid) {
 }
 
 // Zuordnung Kalender -> Person. Ohne Festlegung: primärer Kalender des
-// Hauptkontos = 1. Person, primärer Kalender eines Zusatzkontos = 2. Person,
+// Hauptkontos = 1. Person, primärer Kalender eines früheren Zusatzkontos = 2. Person,
 // alles andere = gemeinsam.
 function personVonKalender(calId) {
   const map = LS.get('ff_kalender_person', {});
@@ -3458,7 +3434,7 @@ function personVonKalender(calId) {
   const personen = getPersonen();
   const hauptPrimaer = (LS.get('ff_calendarListCache', []) || []).find(c => c.primary)?.id;
   if (calId && calId === hauptPrimaer) return personen[0]?.id || 'gemeinsam';
-  if (getZusatzkonten().some(k => k.email === calId)) return personen[1]?.id || 'gemeinsam';
+  if (LS.get('ff_zweitkonto_kalender', []).includes(calId)) return personen[1]?.id || 'gemeinsam';
   return 'gemeinsam';
 }
 function setPersonVonKalender(calId, pid) {
@@ -4080,23 +4056,20 @@ async function verschiebeAufgabe(aufgabe, zielDatum) {
 }
 
 async function schreibeGoogleTaskFaelligkeit(aufgabe, datum) {
-  if (!(await stelleGoogleTokenSicher())) {
-    showToast('Nur lokal verschoben – Google-Anmeldung abgelaufen.', 5000);
+  if (!googleBereit()) {
+    showToast('Nur lokal verschoben – Google-Verbindung nicht eingerichtet.', 5000);
     return;
   }
   try {
-    const listId = aufgabe.googleListId || '@default';
-    const res = await fetch(
-      `https://tasks.googleapis.com/tasks/v1/lists/${encodeURIComponent(listId)}/tasks/${aufgabe.googleTaskId}`,
-      {
-        method: 'PATCH',
-        headers: { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ due: datum + 'T00:00:00.000Z' }),
-      });
-    if (!res.ok) throw new Error(res.status);
+    await api('tasks.aktualisieren', {
+      listeId: aufgabe.googleListId || '@default',
+      aufgabeId: aufgabe.googleTaskId,
+      aenderung: { due: datum + 'T00:00:00.000Z' },
+    });
   } catch (err) {
     console.error('Fälligkeit nach Google schreiben fehlgeschlagen:', err);
-    showToast('Verschieben in Google fehlgeschlagen – nur lokal geändert.', 5000);
+    if (!err.verbindung) ffLog('fehler', 'google', `Aufgabe „${aufgabe.title || ''}“ verschieben: ${err.message}`);
+    showToast(`Verschieben in Google fehlgeschlagen – nur lokal geändert. ${err.verbindung ? '' : err.message}`, 5000);
   }
 }
 
@@ -4446,19 +4419,9 @@ async function legeSchnellAufgabeAn(titel, btn) {
     const heute = today();
     let neu = null;
 
-    const ok = await stelleGoogleTokenSicher();
-    if (ok) {
+    if (googleBereit()) {
       try {
-        const res = await fetch('https://tasks.googleapis.com/tasks/v1/lists/@default/tasks', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${googleAccessToken.token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ title: titel, due: heute + 'T00:00:00.000Z' }),
-        });
-        if (!res.ok) throw new Error('Tasks API POST: ' + res.status);
-        const t = await res.json();
+        const t = await api('tasks.anlegen', { listeId: '@default', aufgabe: { title: titel, due: heute + 'T00:00:00.000Z' } });
         neu = {
           id: 'g_' + t.id,
           googleTaskId: t.id,
@@ -4472,12 +4435,13 @@ async function legeSchnellAufgabeAn(titel, btn) {
         };
       } catch (err) {
         console.error('Schnell-Aufgabe in Google anlegen fehlgeschlagen:', err);
+        if (!err.verbindung) ffLog('fehler', 'google', `Aufgabe „${titel}“ anlegen: ${err.message}`);
       }
     }
 
     if (!neu) {
       neu = { id: 'schnell_' + uid(), title: titel, duration: 0, done: false, date: heute, source: 'manuell' };
-      showToast(`„${titel}" nur in der App angelegt – Google nicht erreichbar.`, 4000);
+      showToast(`„${titel}" nur in der App angelegt – Google-Verbindung fehlgeschlagen.`, 4000);
     } else {
       showToast(`„${titel}" für heute angelegt ✓`);
     }
@@ -4503,10 +4467,8 @@ function bindeAufgabenSyncBtn(list) {
   btn.addEventListener('click', async () => {
     btn.disabled = true;
     btn.textContent = 'Lädt…';
-    // Antippen erlaubt dem Browser das Anmelde-Fenster
     const ok = await syncGoogleTermineUndAufgaben();
-    if (!ok) { connectGoogle(); }
-    else showToast('Termine und Aufgaben aktualisiert ✓');
+    if (ok) showToast('Termine und Aufgaben aktualisiert ✓');
   });
 }
 
@@ -4559,9 +4521,9 @@ function renderAufgaben() {
   // in der App ohne Datum angelegt) -- eigener Abschnitt unter den heutigen
   const ohneDatum = state.aufgaben.filter(a => !a.date && !a.done);
 
-  const syncHinweis = _googleAnmeldungAbgelaufen
-    ? `<li class="aufgaben-sync-hinweis">⚠️ Google-Anmeldung abgelaufen – Aufgaben evtl. nicht aktuell.
-         <button type="button" class="aufgaben-sync-btn" id="aufgabenSyncBtn">Jetzt aktualisieren</button></li>`
+  const syncHinweis = _googleLadenFehlgeschlagen
+    ? `<li class="aufgaben-sync-hinweis">⚠️ Google-Verbindung fehlgeschlagen – Aufgaben evtl. nicht aktuell.
+         <button type="button" class="aufgaben-sync-btn" id="aufgabenSyncBtn">Erneut versuchen</button></li>`
     : '';
 
   if (!heutigeAufgaben.length && !ohneDatum.length) {
@@ -6571,13 +6533,12 @@ function setupRegelModal() {
 // ── DATENSICHERUNG (Backup-Export/-Import) ────────────────────
 // ══════════════════════════════════════════════════════════════
 // Sichert alle localStorage-Einträge mit Präfix "ff_" als JSON-Datei.
-// NICHT gesichert: Zugangsdaten (Trello-Token, Google-Token) und interne
-// Sicherungen. Zusatzkonten werden ohne Token gesichert (Konto + Auswahl
-// bleiben, Anmeldung ist danach nötig).
+// NICHT gesichert: Zugangsdaten (Trello-Token, Google-Verbindung) und
+// interne Sicherungen.
 const BACKUP_FORMAT = 'FamilyFlow-Backup';
 const BACKUP_VERSION = 1;
 const BACKUP_AUSGESCHLOSSEN = [
-  'ff_trello_creds', 'ff_google_token',          // Zugangsdaten
+  'ff_trello_creds', 'ff_api', 'ff_api_status', // Zugangsdaten (Google-Verbindung nur auf dem Gerät)
   'ff_backup_vor_import', 'ff_letztes_backup',   // Sicherungs-Verwaltung selbst
   'ff_sync_offen', 'ff_sheets_fehler',           // gerätebezogener Sync-Zustand
   'sd_setup_offen',
@@ -6594,10 +6555,6 @@ function sammleBackupDaten() {
     if (key.startsWith('ff_sync_') || key === 'ff_fehlerlog') continue; // gerätebezogen
     const wert = localStorage.getItem(key);
     try { daten[key] = JSON.parse(wert); } catch (e) { roh[key] = wert; }
-  }
-  // Zusatzkonten ohne Zugangs-Token sichern
-  if (Array.isArray(daten.ff_google_zusatzkonten)) {
-    daten.ff_google_zusatzkonten = daten.ff_google_zusatzkonten.map(({ token, expiresAt, ...rest }) => rest);
   }
   return { daten, roh };
 }
@@ -6670,7 +6627,7 @@ async function importiereBackup(datei) {
   vergesseSyncStand();
 
   // 3) Optional: Sheet-Bereiche als "nicht übertragen" markieren -> werden beim
-  //    Start hochgeladen (bzw. per ↻, falls die Google-Anmeldung abgelaufen ist)
+  //    Start hochgeladen (bzw. per ↻, falls Google gerade nicht erreichbar war)
   if (insSheet) {
     const offen = {};
     ['vorrat', 'wartung', 'regeln'].forEach(b => { offen[b] = Date.now() + Math.random(); });
@@ -6961,8 +6918,8 @@ async function debugGoogleTasks() {
   out.style.display = 'block';
   out.textContent = 'Lade…';
 
-  if (!isGoogleConnected()) {
-    out.textContent = 'Google ist nicht verbunden.';
+  if (!googleBereit()) {
+    out.textContent = 'Google-Verbindung ist nicht eingerichtet.';
     return;
   }
 
@@ -6999,36 +6956,25 @@ async function debugGoogleCalendar() {
   out.style.display = 'block';
   out.textContent = 'Lade…';
 
-  if (!isGoogleConnected()) {
-    out.textContent = 'Google ist nicht verbunden.';
+  if (!googleBereit()) {
+    out.textContent = 'Google-Verbindung ist nicht eingerichtet.';
     return;
   }
 
   try {
-    const timeMin = new Date();
-    timeMin.setHours(0, 0, 0, 0);
-    const timeMax = new Date(timeMin);
-    timeMax.setDate(timeMax.getDate() + 7);
-
-    const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?` +
-      `timeMin=${timeMin.toISOString()}&timeMax=${timeMax.toISOString()}` +
-      `&singleEvents=true&orderBy=startTime`;
-
-    const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${googleAccessToken.token}` },
-    });
-    const data = await res.json();
-
-    if (!res.ok) {
-      out.textContent = `Fehler (Status ${res.status}):\n` + JSON.stringify(data, null, 2);
+    const zeitraum = kalenderZeitraum();
+    const r = await api('kalender.termine', { kalender: ['primary'], ...zeitraum });
+    const items = r.primary;
+    if (!Array.isArray(items)) {
+      out.textContent = `Fehler (Status ${items?.status || '?'}):\n${items?.fehler || 'keine Antwort'}`;
       return;
     }
 
     let report = `Browser-Zeitzone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}\n`;
-    report += `timeMin gesendet: ${timeMin.toISOString()}\n`;
-    report += `timeMax gesendet: ${timeMax.toISOString()}\n\n`;
+    report += `timeMin gesendet: ${zeitraum.timeMin}\n`;
+    report += `timeMax gesendet: ${zeitraum.timeMax}\n\n`;
 
-    (data.items || []).forEach(ev => {
+    items.forEach(ev => {
       const startRaw = ev.start?.dateTime || ev.start?.date;
       const isAllDay = !ev.start?.dateTime;
       const dt = new Date(startRaw);
@@ -7161,18 +7107,26 @@ function renderConnections() {
   const gBtn    = document.getElementById('googleConnectBtn');
   const kalWrap = document.getElementById('kalenderAuswahlWrap');
 
-  if (isGoogleConnected()) {
-    gStatus.textContent = 'Verbunden ✓';
-    gStatus.classList.add('connected');
-    gBtn.textContent = 'Trennen';
-    gBtn.onclick = disconnectGoogle;
+  // Formular nicht neu zeichnen, während darin getippt wird
+  const gv = document.getElementById('googleVerbindung');
+  if (gv && !gv.contains(document.activeElement)) ffRenderGoogleVerbindung(gv);
+
+  if (googleBereit()) {
+    const zuletzt = LS.get('ff_google_sync_zeit', 0);
+    gStatus.textContent = _googleLadenFehlgeschlagen ? '⚠ Laden fehlgeschlagen – siehe Fehlerlog'
+      : zuletzt ? `Aktualisiert ${formatZeitKurz(new Date(zuletzt).toISOString())} ✓` : 'Noch nicht geladen';
+    gStatus.classList.toggle('connected', !_googleLadenFehlgeschlagen && !!zuletzt);
+    gBtn.style.display = '';
+    gBtn.onclick = async () => {
+      showToast('Lade Termine und Aufgaben…');
+      if (await syncGoogleTermineUndAufgaben()) showToast('Termine und Aufgaben aktualisiert ✓');
+    };
     kalWrap.style.display = 'block';
     renderKalenderAuswahl();
   } else {
-    gStatus.textContent = 'Nicht verbunden';
+    gStatus.textContent = 'Erst die Google-Verbindung einrichten';
     gStatus.classList.remove('connected');
-    gBtn.textContent = 'Verbinden';
-    gBtn.onclick = () => connectGoogle();
+    gBtn.style.display = 'none';
     kalWrap.style.display = 'none';
   }
 
@@ -7216,11 +7170,9 @@ function renderConnections() {
   }
 
   // ↻: holt Änderungen anderer Personen UND überträgt offene eigene Änderungen.
-  // Wird per Tipp ausgelöst -> eine abgelaufene Google-Anmeldung kann dabei
-  // erneuert werden.
   reloadBtn.onclick = async () => {
-    if (!(await stelleGoogleTokenSicher())) {
-      showToast('Google-Anmeldung nötig – bitte bei Google auf "Verbinden".');
+    if (!googleBereit()) {
+      showToast('Bitte zuerst die Google-Verbindung einrichten.');
       return;
     }
     showToast('Synchronisiere mit Sheets…');
@@ -7231,7 +7183,7 @@ function renderConnections() {
     showToast(Object.keys(getSyncOffen()).length ? 'Teilweise übertragen – bitte erneut versuchen.' : 'Sheets synchron ✓');
   };
 
-  if (teile.length && isGoogleConnected()) {
+  if (teile.length && googleBereit()) {
     sStatus.textContent = `Verbunden ✓ (${teile.join(' + ')})${offenText}`;
     sStatus.classList.toggle('connected', !offen.length);
     sStatus.classList.toggle('sync-warnung', !!offen.length);
@@ -7239,12 +7191,12 @@ function renderConnections() {
     sBtn.onclick = openSheetsModal;
     reloadBtn.style.display = '';
   } else if (teile.length) {
-    sStatus.textContent = (offen.length ? 'Anmeldung abgelaufen' : 'Google-Anmeldung abgelaufen') + offenText;
+    sStatus.textContent = 'Google-Verbindung nicht eingerichtet' + offenText;
     sStatus.classList.remove('connected');
     sStatus.classList.toggle('sync-warnung', !!offen.length);
     sBtn.textContent = 'Ändern';
     sBtn.onclick = openSheetsModal;
-    reloadBtn.style.display = ''; // ↻ erneuert die Anmeldung und überträgt
+    reloadBtn.style.display = 'none';
   } else {
     sStatus.textContent = 'Nicht verbunden';
     sStatus.classList.remove('connected');
@@ -7271,12 +7223,10 @@ function setupSheetsModal() {
 
     saveSheetsConfig({ vorratId, wartungId });
     sdSetzeKonfig({ VorratSheetID: vorratId || '', WartungSheetID: wartungId || '' });
-    // Tab-Namen neu ermitteln, falls sich ein Sheet geändert hat
-    Object.keys(_tabNameCache).forEach(k => delete _tabNameCache[k]);
     document.getElementById('sheetsModal').classList.remove('open');
 
-    if (!isGoogleConnected()) {
-      showToast('Gespeichert – bitte Google verbinden.');
+    if (!googleBereit()) {
+      showToast('Gespeichert – bitte noch die Google-Verbindung einrichten.');
       renderFamilie();
       return;
     }
@@ -7308,12 +7258,13 @@ function getArbeitskalender(calList) {
 
 async function renderKalenderAuswahl() {
   renderPersonen();
-  renderZusatzKonten(); // unabhängig von der Liste des Hauptkontos
   const wrap = document.getElementById('kalenderAuswahlListe');
   let calList = LS.get('ff_calendarListCache', null);
 
   if (!calList) {
     wrap.innerHTML = '<div class="kalender-auswahl-loading">Lade Kalenderliste…</div>';
+    // Läuft gerade das Laden über init, kommt die Liste gleich mit (danach wird neu gezeichnet)
+    if (_googleSyncLaeuft) return;
     calList = await fetchGoogleCalendarList();
     LS.set('ff_calendarListCache', calList);
   }
@@ -7572,14 +7523,7 @@ function init() {
   setupSchnellAufgaben();
   registerServiceWorker();
 
-  const waitForGoogle = setInterval(() => {
-    if (window.google && window.google.accounts) {
-      clearInterval(waitForGoogle);
-      initGoogleAuth();
-      initZusatzTokenClient();
-      syncGoogleTermineUndAufgaben();
-    }
-  }, 200);
+  migriereZusatzkonten();
 
   // Beim Zurückkehren in die App (z.B. aus dem Hintergrund) neu holen,
   // wenn der letzte Abgleich länger als 10 Minuten her ist.
@@ -7589,37 +7533,61 @@ function init() {
     if (Date.now() - zuletzt > 10 * 60 * 1000) syncGoogleTermineUndAufgaben();
   });
 
+  // App-Start: Termine, Aufgaben und alle Sheets in EINEM Aufruf (api('init')).
   // Reihenfolge wichtig: ERST Vorrat aus Sheets laden, DANN Trello syncen --
   // sonst wird die Einkaufsliste gegen einen veralteten Vorrat abgeglichen.
   (async () => {
-    if (isSheetsConnected() || (sdSheetId() && isGoogleConnected())) await syncSheets();
+    if (googleBereit()) await ladeGoogleUeberInit({ mitSheets: true });
     if (getTrelloCreds()?.boardId) await syncTrello();
     refreshAllViews();
   })();
 
 }
 
-// Holt Termine + Aufgaben von Google. Ist die Anmeldung abgelaufen (gilt nur
-// ~1 Stunde), wird sie zuerst still erneuert. Klappt das nicht (z.B. weil der
-// Browser das ohne Antippen blockiert), zeigt die Aufgaben-Kachel einen
-// Knopf zum Aktualisieren -- statt still mit alten Daten weiterzumachen.
+// Holt Termine + Aufgaben (und mit mitSheets alle Sheets-Bereiche) über
+// EINEN Aufruf api('init'). Die Sheets-Bereiche gleichen danach mit den
+// vorgeladenen Inhalten ab. Schlägt das Laden fehl, zeigt die Aufgaben-Kachel
+// einen Hinweis mit "Erneut versuchen" -- statt still mit alten Daten weiterzumachen.
 let _googleSyncLaeuft = null;
-function syncGoogleTermineUndAufgaben() {
-  if (_googleSyncLaeuft) return _googleSyncLaeuft;
-  if (!LS.get('ff_google_token', null)) return Promise.resolve(false); // nie verbunden
+let _googleLadenFehlgeschlagen = false;
+function ladeGoogleUeberInit({ mitSheets = false } = {}) {
+  if (_googleSyncLaeuft) return _googleSyncLaeuft.then(ok => (mitSheets && ok ? syncSheets().then(() => ok) : ok));
+  if (!googleBereit()) return Promise.resolve(false);
   _googleSyncLaeuft = (async () => {
-    const ok = await stelleGoogleTokenSicher();
-    _googleAnmeldungAbgelaufen = !ok;
-    if (ok) {
-      await Promise.all([syncGoogleCalendar(), syncGoogleTasks()]);
-      LS.set('ff_google_sync_zeit', Date.now());
+    let ok = true;
+    try {
+      const antwort = mitSheets
+        ? await ffInitLaden({
+            kalender: { ausgewaehlt: getSelectedCalendarIds(), ...kalenderZeitraum() },
+            tasks: true,
+            zusatzTabs: getSheetId('vorrat') ? [{ id: getSheetId('vorrat'), tab: 'Gegessen', exakt: true }] : [],
+          })
+        : await api('init', { kalender: { ausgewaehlt: getSelectedCalendarIds(), ...kalenderZeitraum() }, tasks: true });
+      if (antwort.fehler?.kalender) { ok = false; ffLog('fehler', 'google', `Kalender: ${antwort.fehler.kalender}`); }
+      if (antwort.fehler?.tasks) { ok = false; ffLog('fehler', 'google', `Aufgaben: ${antwort.fehler.tasks}`); }
+      const teile = await Promise.all([
+        antwort.kalenderListe ? syncGoogleCalendar(antwort) : true,
+        antwort.taskListen ? syncGoogleTasks(antwort) : true,
+      ]);
+      if (teile.includes(false)) ok = false;
+      if (ok) LS.set('ff_google_sync_zeit', Date.now());
+    } catch (err) {
+      ok = false;
+      if (!err.verbindung) {
+        ffLog('fehler', 'google', `Laden: ${err.message}`);
+        showToast(`Google-Verbindung fehlgeschlagen: ${err.message}`, 6000);
+      }
     }
+    _googleLadenFehlgeschlagen = !ok;
     refreshAllViews();
+    renderConnectionsSicher();
     return ok;
   })().finally(() => { _googleSyncLaeuft = null; });
-  return _googleSyncLaeuft;
+  if (!mitSheets) return _googleSyncLaeuft;
+  // Sheets auch dann abgleichen, wenn Kalender/Aufgaben fehlschlugen
+  return _googleSyncLaeuft.then(async ok => { await syncSheets(); return ok; });
 }
-let _googleAnmeldungAbgelaufen = false;
+function syncGoogleTermineUndAufgaben() { return ladeGoogleUeberInit({ mitSheets: false }); }
 
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
@@ -7648,157 +7616,31 @@ function saveTrelloCreds(creds) {
   LS.set('ff_trello_creds', creds);
 }
 
-// ── GOOGLE: TOKEN STATE ───────────────────────────────────────
-
-
-
-
-
-// ── WEITERE GOOGLE-KONTEN (nur Kalender, nur lesend) ──────────
-// Gespeichert: [{ email, token, expiresAt, ausgewaehlt: [calIds], kalenderCache }]
-const ZUSATZ_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly';
-let googleZusatzClient = null;
-let _zusatzWarter = null;
-
-function getZusatzkonten() { return LS.get('ff_google_zusatzkonten', []); }
-function speichereZusatzkonto(konto) {
-  const liste = getZusatzkonten().filter(k => k.email !== konto.email);
-  LS.set('ff_google_zusatzkonten', [...liste, konto]);
-}
-function zusatzkontoGueltig(konto) {
-  return !!(konto?.token && konto.expiresAt && Date.now() < konto.expiresAt);
-}
-
-// Eigener Token-Client: fordert NUR Kalender-Lesezugriff an
-function initZusatzTokenClient() {
-  if (googleZusatzClient || !window.google?.accounts?.oauth2) return;
-  googleZusatzClient = google.accounts.oauth2.initTokenClient({
-    client_id: GOOGLE_CLIENT_ID,
-    scope: ZUSATZ_SCOPE,
-    callback: resp => { const w = _zusatzWarter; _zusatzWarter = null; if (w) w(resp); },
-    error_callback: err => { const w = _zusatzWarter; _zusatzWarter = null; if (w) w({ error: err?.type || 'abgebrochen' }); },
+// ── FRÜHERE ZUSATZKONTEN → GETEILTE KALENDER ─────────────────
+// Früher konnten weitere Google-Konten separat angemeldet werden (eigene
+// Anmeldung, lief nach 1 Stunde ab). Das Backend läuft als EIN Konto:
+// Kalender anderer Konten erscheinen, wenn sie in Google für dieses Konto
+// freigegeben sind. Die bisherige Auswahl wird übernommen, der primäre
+// Kalender des früheren Zusatzkontos zählt weiter als 2. Person.
+function migriereZusatzkonten() {
+  const konten = LS.get('ff_google_zusatzkonten', null);
+  if (!Array.isArray(konten)) return;
+  const ausgewaehlt = new Set(getSelectedCalendarIds());
+  const zweit = new Set(LS.get('ff_zweitkonto_kalender', []));
+  konten.forEach(k => {
+    (k.ausgewaehlt || []).forEach(id => ausgewaehlt.add(id));
+    if (k.email) zweit.add(k.email);
   });
+  setSelectedCalendarIds([...ausgewaehlt]);
+  LS.set('ff_zweitkonto_kalender', [...zweit]);
+  localStorage.removeItem('ff_google_zusatzkonten');
+  if (konten.length) {
+    ffLog('info', 'google', `Weitere Google-Konten (${konten.map(k => k.email).join(', ')}) werden nicht mehr separat angemeldet. `
+      + 'Ihre Kalender bitte in Google für dein Konto freigeben – die Auswahl wurde übernommen.');
+  }
 }
 
-function holeZusatzToken(optionen) {
-  initZusatzTokenClient();
-  if (!googleZusatzClient) return Promise.resolve({ error: 'Google nicht geladen' });
-  return new Promise(resolve => {
-    _zusatzWarter = resolve;
-    googleZusatzClient.requestAccessToken(optionen);
-  });
-}
-
-// "+ Weiteres Google-Konto": Kontoauswahl von Google öffnen
-async function fuegeGoogleKontoHinzu() {
-  const resp = await holeZusatzToken({ prompt: 'select_account' });
-  if (resp.error) { if (resp.error !== 'popup_closed') showToast('Anmeldung abgebrochen.'); return; }
-
-  const token = resp.access_token;
-  const calList = await fetchGoogleCalendarList(token);
-  const primaer = calList.find(c => c.primary);
-  if (!primaer) { showToast('Kalender des Kontos konnten nicht gelesen werden.'); return; }
-  const email = primaer.id; // ID des primären Kalenders = E-Mail des Kontos
-
-  const hauptEmail = (LS.get('ff_calendarListCache', []) || []).find(c => c.primary)?.id;
-  if (email === hauptEmail) { showToast('Das ist bereits dein Hauptkonto.'); return; }
-
-  const bisher = getZusatzkonten().find(k => k.email === email);
-  speichereZusatzkonto({
-    email, token,
-    expiresAt: Date.now() + resp.expires_in * 1000 - 60000,
-    ausgewaehlt: bisher?.ausgewaehlt || [primaer.id], // Standard: primärer Kalender
-    kalenderCache: calList,
-  });
-  showToast(bisher ? `${email} neu angemeldet ✓` : `${email} hinzugefügt ✓`);
-  await syncGoogleCalendar();
-  renderKalenderAuswahl();
-  refreshAllViews();
-}
-
-// Anmeldung eines Zusatzkontos erneuern (Google-Anmeldung gilt ~1 Stunde)
-async function meldeZusatzkontoNeuAn(email) {
-  const resp = await holeZusatzToken({ prompt: '', login_hint: email, hint: email });
-  if (resp.error) { showToast('Anmeldung fehlgeschlagen – bitte erneut versuchen.'); return; }
-  const konto = getZusatzkonten().find(k => k.email === email);
-  if (!konto) return;
-  speichereZusatzkonto({ ...konto, token: resp.access_token, expiresAt: Date.now() + resp.expires_in * 1000 - 60000 });
-  await syncGoogleCalendar();
-  renderKalenderAuswahl();
-  refreshAllViews();
-  showToast('Kalender aktualisiert ✓');
-}
-
-async function entferneZusatzkonto(email) {
-  if (!confirm(`Konto ${email} entfernen? Seine Termine werden nicht mehr angezeigt.`)) return;
-  const konto = getZusatzkonten().find(k => k.email === email);
-  if (konto?.token && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(konto.token, () => {});
-  LS.set('ff_google_zusatzkonten', getZusatzkonten().filter(k => k.email !== email));
-  save('termine', state.termine.filter(t => t.kontoEmail !== email));
-  renderKalenderAuswahl();
-  refreshAllViews();
-  showToast('Konto entfernt ✓');
-}
-
-// Kalenderauswahl der Zusatzkonten unter Familie
-function renderZusatzKonten() {
-  const wrap = document.getElementById('zusatzKontenListe');
-  if (!wrap) return;
-  const konten = getZusatzkonten();
-  const arbeit = getArbeitskalender();
-
-  wrap.innerHTML = konten.map(k => {
-    const gueltig = zusatzkontoGueltig(k);
-    const auswahl = k.ausgewaehlt || [];
-    const kalender = (k.kalenderCache || []).slice().sort((a, b) => (b.primary ? 1 : 0) - (a.primary ? 1 : 0));
-    return `
-      <div class="zusatzkonto">
-        <div class="zusatzkonto-kopf">
-          <span class="zusatzkonto-name">👤 ${escAttr(k.email)}</span>
-          <span class="zusatzkonto-status${gueltig ? '' : ' abgelaufen'}">${gueltig ? 'aktuell' : 'Anmeldung abgelaufen'}</span>
-          <button type="button" class="zusatzkonto-btn" data-neu="${escAttr(k.email)}" title="Neu anmelden &amp; aktualisieren">↻</button>
-          <button type="button" class="zusatzkonto-btn" data-weg="${escAttr(k.email)}" title="Konto entfernen">✕</button>
-        </div>
-        ${kalender.map(c => `
-          <div class="kalender-auswahl-zeile">
-            <label class="kalender-auswahl-item">
-              <input type="checkbox" data-konto="${escAttr(k.email)}" data-zcal="${escAttr(c.id)}" ${auswahl.includes(c.id) ? 'checked' : ''} />
-              <span class="kalender-farbpunkt" style="background:${c.color};"></span>
-              <span class="kalender-auswahl-name">${escAttr(c.name)}</span>
-            </label>
-            ${personSelectHtml(c.id)}
-            <button type="button" class="arbeit-toggle${arbeit.includes(c.id) ? ' aktiv' : ''}" data-arbeit="${escAttr(c.id)}"
-              title="Termine dieses Kalenders zählen als Arbeitszeit">💼</button>
-          </div>`).join('')}
-      </div>`;
-  }).join('');
-
-  wrap.querySelectorAll('[data-neu]').forEach(b => b.addEventListener('click', () => meldeZusatzkontoNeuAn(b.dataset.neu)));
-  wrap.querySelectorAll('[data-weg]').forEach(b => b.addEventListener('click', () => entferneZusatzkonto(b.dataset.weg)));
-  bindeArbeitToggles(wrap);
-  bindePersonSelects(wrap);
-
-  wrap.querySelectorAll('input[data-zcal]').forEach(cb => cb.addEventListener('change', async () => {
-    const konto = getZusatzkonten().find(k => k.email === cb.dataset.konto);
-    if (!konto) return;
-    const ids = new Set(konto.ausgewaehlt || []);
-    if (cb.checked) ids.add(cb.dataset.zcal); else ids.delete(cb.dataset.zcal);
-    speichereZusatzkonto({ ...konto, ausgewaehlt: [...ids] });
-    if (!zusatzkontoGueltig(konto)) {
-      showToast('Gespeichert – zum Laden bitte ↻ beim Konto tippen.', 4000);
-      return;
-    }
-    showToast('Wird synchronisiert…');
-    await syncGoogleCalendar();
-    refreshAllViews();
-    showToast('Kalender aktualisiert ✓');
-  }));
-
-  const addBtn = document.getElementById('googleKontoHinzuBtn');
-  if (addBtn) addBtn.onclick = fuegeGoogleKontoHinzu;
-}
-
-// "💼 Arbeit"-Schalter (für Haupt- und Zusatzkonten gleich)
+// "💼 Arbeit"-Schalter
 function bindeArbeitToggles(container) {
   container.querySelectorAll('.arbeit-toggle').forEach(b => b.addEventListener('click', () => {
     const ids = new Set(getArbeitskalender());
@@ -7810,22 +7652,12 @@ function bindeArbeitToggles(container) {
 }
 
 
-function disconnectGoogle() {
-  if (googleAccessToken) {
-    google.accounts.oauth2.revoke(googleAccessToken.token, () => {});
-  }
-  googleAccessToken = null;
-  localStorage.removeItem('ff_google_token');
-  localStorage.removeItem('ff_scope_extra'); // Widerruf gilt für alle Rechte
-  renderFamilie();
-}
-
+// Nach dem Einrichten bzw. erfolgreichen Test der Google-Verbindung
 async function onGoogleConnected() {
-  showToast('Google verbunden ✓');
   renderFamilie();
   const setupOffen = LS.get('sd_setup_offen', null);
   if (setupOffen) await verbindeStammdatenSheet(setupOffen);
-  await Promise.all([syncGoogleCalendar(), syncGoogleTasks(), syncSheets()]);
+  await ladeGoogleUeberInit({ mitSheets: true });
   aktualisiereEinkaufslisteGegenVorrat();
   renderFamilie();
   refreshAllViews();
@@ -7834,25 +7666,32 @@ async function onGoogleConnected() {
 // ── GOOGLE CALENDAR ───────────────────────────────────────────
 // Google-Kalenderfarben (calendarListEntry.colorId ist nicht immer gesetzt,
 // backgroundColor ist zuverlässiger und kommt direkt als Hex-Wert).
-async function fetchGoogleCalendarList(token = isGoogleConnected() ? googleAccessToken.token : null) {
-  if (!token) return [];
+function mappeKalenderListe(items) {
+  return (items || []).map(cal => ({
+    id:      cal.id,
+    name:    cal.summaryOverride || cal.summary || cal.id,
+    color:   cal.backgroundColor || '#4A7C59',
+    primary: !!cal.primary,
+  }));
+}
+async function fetchGoogleCalendarList() {
+  if (!googleBereit()) return [];
   try {
-    const res = await fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) throw new Error('CalendarList API: ' + res.status);
-    const data = await res.json();
-    return (data.items || []).map(cal => ({
-      id:      cal.id,
-      name:    cal.summaryOverride || cal.summary || cal.id,
-      color:   cal.backgroundColor || '#4A7C59',
-      primary: !!cal.primary,
-    }));
+    return mappeKalenderListe(await api('kalender.liste'));
   } catch (err) {
     console.error('Kalenderliste laden fehlgeschlagen:', err);
-    ffLog('fehler', 'google', `Kalenderliste laden: ${err.message}`);
+    if (!err.verbindung) ffLog('fehler', 'google', `Kalenderliste laden: ${err.message}`);
     return [];
   }
+}
+
+// Zeitraum der Termine: heute 0:00 bis in 7 Tagen
+function kalenderZeitraum() {
+  const timeMin = new Date();
+  timeMin.setHours(0, 0, 0, 0);
+  const timeMax = new Date(timeMin);
+  timeMax.setDate(timeMax.getDate() + 7);
+  return { timeMin: timeMin.toISOString(), timeMax: timeMax.toISOString() };
 }
 
 // Welche zusätzlichen Kalender (über den primären hinaus) der Nutzer
@@ -7900,61 +7739,32 @@ function mappeKalenderEvent(ev, cal, kontoEmail) {
   };
 }
 
-// Lädt die Termine der angegebenen Kalender mit dem Token EINES Kontos
-async function ladeKalenderEvents(token, kalender, kontoEmail) {
-  const timeMin = new Date();
-  timeMin.setHours(0, 0, 0, 0);
-  const timeMax = new Date(timeMin);
-  timeMax.setDate(timeMax.getDate() + 7);
-
-  const events = [];
-  for (const cal of kalender) {
-    const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cal.id)}/events?` +
-      `timeMin=${timeMin.toISOString()}&timeMax=${timeMax.toISOString()}` +
-      `&singleEvents=true&orderBy=startTime&maxResults=250`;
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-    if (!res.ok) {
-      console.warn(`Kalender "${cal.name}" konnte nicht geladen werden: ${res.status}`);
-      continue; // ein fehlerhafter Kalender soll die anderen nicht blockieren
-    }
-    const data = await res.json();
-    (data.items || []).forEach(ev => events.push(mappeKalenderEvent(ev, cal, kontoEmail)));
-  }
-  return events;
-}
-
-async function syncGoogleCalendar() {
-  if (!isGoogleConnected() && !getZusatzkonten().length) return;
+// vorab: Antwort von api('init') (kalenderListe + termine) – dann ohne weiteren Aufruf
+async function syncGoogleCalendar(vorab = null) {
+  if (!googleBereit()) return;
   try {
+    const calList = mappeKalenderListe(vorab?.kalenderListe || await api('kalender.liste'));
+    LS.set('ff_calendarListCache', calList); // für die Auswahl-UI
+    // primärer Kalender immer + ausgewählte weitere
+    const selectedIds = getSelectedCalendarIds();
+    const kalender = calList.filter(c => c.primary || selectedIds.includes(c.id));
+    const roh = vorab?.termine && kalender.every(c => c.id in vorab.termine)
+      ? vorab.termine
+      : (kalender.length ? await api('kalender.termine', { kalender: kalender.map(c => c.id), ...kalenderZeitraum() }) : {});
+
     const alleEvents = [];
-
-    // Hauptkonto: primärer Kalender immer + ausgewählte weitere
-    if (isGoogleConnected()) {
-      const calList = await fetchGoogleCalendarList();
-      LS.set('ff_calendarListCache', calList); // für die Auswahl-UI
-      const selectedIds = getSelectedCalendarIds();
-      const kalender = calList.filter(c => c.primary || selectedIds.includes(c.id));
-      alleEvents.push(...await ladeKalenderEvents(googleAccessToken.token, kalender, null));
-    } else {
-      // Anmeldung abgelaufen: bisherige Termine des Hauptkontos behalten
-      alleEvents.push(...state.termine.filter(t => t.source === 'google' && !t.kontoEmail));
-    }
-
-    // Zusatzkonten (nur Kalender, nur lesend)
-    for (const konto of getZusatzkonten()) {
-      if (zusatzkontoGueltig(konto)) {
-        const calList = await fetchGoogleCalendarList(konto.token);
-        if (calList.length) speichereZusatzkonto({ ...konto, kalenderCache: calList });
-        const auswahl = konto.ausgewaehlt || calList.filter(c => c.primary).map(c => c.id);
-        const kalender = calList.filter(c => auswahl.includes(c.id));
-        alleEvents.push(...await ladeKalenderEvents(konto.token, kalender, konto.email));
-      } else {
-        // Anmeldung des Zusatzkontos abgelaufen: bisherige Termine behalten
-        alleEvents.push(...state.termine.filter(t => t.kontoEmail === konto.email));
+    kalender.forEach(cal => {
+      const items = roh[cal.id];
+      if (!Array.isArray(items)) {
+        // ein fehlerhafter Kalender soll die anderen nicht blockieren – bisherige Termine behalten
+        ffLog('fehler', 'google', `Kalender „${cal.name}“: ${items?.fehler || 'nicht geladen'}`);
+        alleEvents.push(...state.termine.filter(t => t.source === 'google' && t.calendarId === cal.id));
+        return;
       }
-    }
+      items.forEach(ev => alleEvents.push(mappeKalenderEvent(ev, cal, null)));
+    });
 
-    // Doppelte Termine (z.B. Kalender geteilt UND über Zusatzkonto) nur einmal
+    // Doppelte Termine (z.B. derselbe Termin in zwei geteilten Kalendern) nur einmal
     const gesehen = new Set();
     const eindeutig = alleEvents.filter(t => {
       const key = t.dedupKey || t.id;
@@ -7966,10 +7776,14 @@ async function syncGoogleCalendar() {
     // Manuelle Termine behalten, Google-Termine ersetzen
     const manual = state.termine.filter(t => t.source !== 'google');
     save('termine', [...manual, ...eindeutig]);
+    return true;
   } catch (err) {
     console.error('Google Calendar Sync Fehler:', err);
-    ffLog('fehler', 'google', `Kalender-Sync: ${err.message}`);
-    showToast('Kalender-Sync fehlgeschlagen.');
+    if (!err.verbindung) {
+      ffLog('fehler', 'google', `Kalender-Sync: ${err.message}`);
+      showToast(`Kalender-Sync fehlgeschlagen: ${err.message}`, 5000);
+    }
+    return false;
   }
 }
 
@@ -7978,46 +7792,31 @@ async function syncGoogleCalendar() {
 // aus ALLEN Listen an -- nur "@default" abzufragen hat Aufgaben aus weiteren
 // Listen unterschlagen).
 async function ladeAlleTasklisten() {
-  let listen = [];
-  let pageToken = null;
-  do {
-    const url = 'https://tasks.googleapis.com/tasks/v1/users/@me/lists?maxResults=100'
-      + (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '');
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${googleAccessToken.token}` } });
-    if (!res.ok) throw new Error('Tasklisten API: ' + res.status);
-    const data = await res.json();
-    listen = listen.concat(data.items || []);
-    pageToken = data.nextPageToken || null;
-  } while (pageToken);
-  return listen; // [{ id, title }]
+  return api('tasks.listen'); // [{ id, title }]
 }
 
-// Alle Tasks EINER Liste, inkl. Pagination (Google liefert pro Seite nur
-// begrenzt viele Einträge).
+// Alle Tasks EINER Liste (inkl. erledigter/ausgeblendeter, alle Seiten)
 async function ladeTasksDerListe(listId) {
-  let items = [];
-  let pageToken = null;
-  do {
-    const url = `https://tasks.googleapis.com/tasks/v1/lists/${encodeURIComponent(listId)}/tasks`
-      + '?showCompleted=true&showHidden=true&maxResults=100'
-      + (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '');
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${googleAccessToken.token}` } });
-    if (!res.ok) throw new Error('Tasks API: ' + res.status);
-    const data = await res.json();
-    items = items.concat(data.items || []);
-    pageToken = data.nextPageToken || null;
-  } while (pageToken);
-  return items;
+  const r = await api('tasks.laden', { listen: [listId] });
+  if (!Array.isArray(r[listId])) throw new Error(r[listId]?.fehler || 'Aufgaben nicht geladen');
+  return r[listId];
 }
 
-async function syncGoogleTasks() {
-  if (!isGoogleConnected()) return;
+// vorab: Antwort von api('init') (taskListen + tasks) – dann ohne weiteren Aufruf
+async function syncGoogleTasks(vorab = null) {
+  if (!googleBereit()) return;
   try {
-    const listen = await ladeAlleTasklisten();
+    const listen = vorab?.taskListen || await ladeAlleTasklisten();
     const mehrereListen = listen.length > 1;
+    const roh = vorab?.tasks && listen.every(l => l.id in vorab.tasks)
+      ? vorab.tasks
+      : (listen.length ? await api('tasks.laden', { listen: listen.map(l => l.id) }) : {});
+    // Fehlt eine Liste, lieber alles Bisherige behalten als Aufgaben zu "verlieren"
+    const kaputt = listen.find(l => !Array.isArray(roh[l.id]));
+    if (kaputt) throw new Error(`Liste „${kaputt.title}“: ${roh[kaputt.id]?.fehler || 'nicht geladen'}`);
 
-    const proListe = await Promise.all(listen.map(async l => {
-      const items = await ladeTasksDerListe(l.id);
+    const proListe = listen.map(l => {
+      const items = roh[l.id];
       return items.map(t => {
         // Google liefert 'due' im Format "2026-06-22T00:00:00.000Z" -- das ist
         // absichtlich immer UTC-Mitternacht (Tasks kennen keine Uhrzeit), daher
@@ -8040,16 +7839,20 @@ async function syncGoogleTasks() {
           date: dueDate, // null = kein Fälligkeitsdatum gesetzt
         };
       });
-    }));
+    });
     const gTasks = proListe.flat();
 
     const manual = state.aufgaben.filter(a => a.source !== 'google');
     save('aufgaben', [...manual, ...gTasks]);
     aktualisiereMaterialEinkauf(); // neue/erledigte Aufgaben -> Materialbedarf neu prüfen
+    return true;
   } catch (err) {
     console.error('Google Tasks Sync Fehler:', err);
-    ffLog('fehler', 'google', `Aufgaben-Sync: ${err.message}`);
-    showToast('Aufgaben-Sync fehlgeschlagen.');
+    if (!err.verbindung) {
+      ffLog('fehler', 'google', `Aufgaben-Sync: ${err.message}`);
+      showToast(`Aufgaben-Sync fehlgeschlagen: ${err.message}`, 5000);
+    }
+    return false;
   }
 }
 
@@ -8059,27 +7862,21 @@ async function syncGoogleTasks() {
 // erscheint. Macht nichts bei nicht-Google-Aufgaben oder ohne Verbindung.
 async function schreibeGoogleTaskStatus(aufgabe, done) {
   if (aufgabe.source !== 'google' || !aufgabe.googleTaskId) return;
-  if (!isGoogleConnected()) return;
+  if (!googleBereit()) { showToast('Nur in der App abgehakt – Google-Verbindung nicht eingerichtet.', 4000); return; }
 
   try {
-    const listId = aufgabe.googleListId || '@default';
-    const res = await fetch(
-      `https://tasks.googleapis.com/tasks/v1/lists/${encodeURIComponent(listId)}/tasks/${aufgabe.googleTaskId}`,
-      {
-        method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${googleAccessToken.token}`,
-          'Content-Type': 'application/json',
-        },
-        // Beim Zurücksetzen muss "completed" explizit geleert werden
-        body: JSON.stringify(done ? { status: 'completed' } : { status: 'needsAction', completed: null }),
-      }
-    );
-    if (!res.ok) throw new Error('Tasks API PATCH: ' + res.status);
+    await api('tasks.aktualisieren', {
+      listeId: aufgabe.googleListId || '@default',
+      aufgabeId: aufgabe.googleTaskId,
+      // Beim Zurücksetzen muss "completed" explizit geleert werden
+      aenderung: done ? { status: 'completed' } : { status: 'needsAction', completed: null },
+    });
   } catch (err) {
     console.error('Google Task Status zurückschreiben fehlgeschlagen:', err);
-    ffLog('fehler', 'google', `Aufgabe „${aufgabe.title || ''}“ abhaken: ${err.message}`);
-    showToast('Konnte Status nicht zu Google synchronisieren.');
+    if (!err.verbindung) {
+      ffLog('fehler', 'google', `Aufgabe „${aufgabe.title || ''}“ abhaken: ${err.message}`);
+      showToast(`Konnte Status nicht zu Google synchronisieren: ${err.message}`, 5000);
+    }
   }
 }
 
@@ -8110,7 +7907,7 @@ function getSheetId(bereich) { // 'vorrat' | 'wartung'
   return bereich === 'wartung' ? c?.wartungId : c?.vorratId;
 }
 function isSheetsConnected(bereich) {
-  if (!isGoogleConnected()) return false;
+  if (!googleBereit()) return false;
   if (bereich) return !!getSheetId(bereich);
   return !!(getSheetId('vorrat') || getSheetId('wartung'));
 }
@@ -8123,53 +7920,12 @@ function isSheetsConnected(bereich) {
 
 
 
-// Generischer Sheets-Read: liest einen kompletten Tab als Array von
-// Roh-Zeilen (erste Zeile = Kopfzeile, wird mitgeliefert).
-async function ladeSheetTab(bereich, bevorzugterTab) {
+// Liest einen kompletten Tab als Array von Roh-Zeilen (erste Zeile =
+// Kopfzeile) über das Backend; vorab geladene Inhalte (init) werden genutzt.
+async function ladeSheetTab(bereich, bevorzugterTab, exakt = false) {
   const id = getSheetId(bereich);
-  if (!id || !isGoogleConnected()) return null;
-
-  const tab = await ermittleTabName(id, bevorzugterTab);
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${id}/values/${encodeURIComponent(a1(tab))}`;
-  const res = await fetch(url, {
-    headers: { Authorization: `Bearer ${googleAccessToken.token}` },
-  });
-  await pruefeSheetsAntwort(res);
-  const data = await res.json();
-  return data.values || [];
-}
-
-// Generischer Sheets-Write: überschreibt einen kompletten Tab (Kopfzeile +
-// alle Datenzeilen) in einem Rutsch. Einfacher und robuster als einzelne
-// Zeilen abzugleichen, und für die üblichen Vorrat-/Wartungsgrößen
-// (Dutzende, nicht Tausende Zeilen) performant genug.
-async function schreibeSheetTab(bereich, bevorzugterTab, kopfzeile, datenZeilen) {
-  const id = getSheetId(bereich);
-  if (!id) return;
-  if (!isGoogleConnected()) throw new Error('Google-Sitzung abgelaufen');
-
-  const tab = await ermittleTabName(id, bevorzugterTab);
-  const alleZeilen = [kopfzeile, ...datenZeilen];
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${id}/values/${encodeURIComponent(a1(tab, 'A1'))}?valueInputOption=RAW`;
-  const res = await fetch(url, {
-    method: 'PUT',
-    headers: {
-      Authorization: `Bearer ${googleAccessToken.token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ values: alleZeilen }),
-  });
-  await pruefeSheetsAntwort(res);
-
-  // Alte, jetzt überzählige Zeilen (falls die Liste kürzer geworden ist)
-  // explizit leeren, damit keine "Geister-Artikel" unten stehen bleiben.
-  const clearUrl = `https://sheets.googleapis.com/v4/spreadsheets/${id}/values/${encodeURIComponent(a1(tab, `A${alleZeilen.length + 1}:Z2000`))}:clear`;
-  await fetch(clearUrl, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${googleAccessToken.token}` },
-  }).catch(() => {}); // nicht kritisch, falls das fehlschlägt
-
-  LS.set('ff_sheets_zuletzt_geschrieben', new Date().toISOString());
+  if (!id || !googleBereit()) return null;
+  return ffSheetLesen(id, bevorzugterTab, exakt);
 }
 
 // ── VORRAT ↔ SHEETS ────────────────────────────────────────────
@@ -8251,7 +8007,7 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
 
 // ── FF-CORE: Anbindung von FamilyFlow ─────────────────────────
 ffApp.name = 'FamilyFlow';
-ffApp.version = '1.11.0';
+ffApp.version = '2.0.0';
 ffHooks.googleVerbunden = () => onGoogleConnected();
 ffHooks.statusGeaendert = () => { if (document.getElementById('sheetsStatus')) renderConnections(); };
 ffHooks.offeneNachreichen = () => { if (LS.get('ff_gegessen_offen', []).length) sendeGegessenWarteschlange(); };
@@ -8298,7 +8054,6 @@ function uebernehmeKonfiguration() {
   const neu = { vorratId: vorratId || getSheetId('vorrat') || null, wartungId: wartungId || getSheetId('wartung') || null };
   if (neu.vorratId === getSheetId('vorrat') && neu.wartungId === getSheetId('wartung')) return;
   saveSheetsConfig(neu);
-  Object.keys(_tabNameCache).forEach(k => delete _tabNameCache[k]);
   ffLog('info', 'sd_konfiguration', 'Vorrat-/Wartung-Sheet aus den Stammdaten übernommen.');
   setTimeout(async () => {
     await syncSheets();
@@ -8340,23 +8095,14 @@ function sdZuruecksetzen() {
 }
 
 async function legeStammdatenSheetAn() {
-  if (!(await stelleGoogleTokenSicher())) { showToast('Bitte zuerst bei Google auf "Verbinden" tippen.'); return false; }
+  if (!googleBereit()) { showToast('Bitte zuerst die Google-Verbindung einrichten.'); return false; }
   showToast('Lege Stammdaten-Sheet an…');
   try {
-    const res = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        properties: { title: SD_SHEET_TITEL, locale: 'de_DE' },
-        sheets: Object.values(SD_TABS).map(t => ({ properties: { title: t.tab, gridProperties: { frozenRowCount: 1 } } })),
-      }),
-    });
-    await pruefeSheetsAntwort(res);
-    const neu = await res.json();
+    const neu = await api('sheet.neu', { titel: SD_SHEET_TITEL, tabs: Object.values(SD_TABS).map(t => t.tab) });
     sdZuruecksetzen();
     const start = sdStartdaten();
     Object.entries(start).forEach(([name, liste]) => LS.set(sdKey(name), liste));
-    LS.set('sd_config', { stammdatenId: neu.spreadsheetId });
+    LS.set('sd_config', { stammdatenId: neu.id });
     ffLog('info', 'sd_konfiguration', 'Neues Stammdaten-Sheet angelegt.');
     await synchronisiereStammdaten();
     migriereLagerorte();
@@ -8374,9 +8120,9 @@ async function legeStammdatenSheetAn() {
 
 async function verbindeStammdatenSheet(id) {
   if (!id) return false;
-  if (!(await stelleGoogleTokenSicher())) {
+  if (!googleBereit()) {
     LS.set('sd_setup_offen', id);
-    showToast('Bitte zuerst bei Google auf "Verbinden" tippen – danach geht es automatisch weiter.', 6000);
+    showToast('Bitte zuerst die Google-Verbindung einrichten – danach geht es automatisch weiter.', 6000);
     renderFamilie();
     return false;
   }
@@ -8384,11 +8130,7 @@ async function verbindeStammdatenSheet(id) {
   // Erst prüfen, ob es wirklich ein Stammdaten-Sheet ist -- sonst würden
   // fehlende Tabs in einem fremden Sheet angelegt.
   try {
-    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}?fields=sheets.properties.title`, {
-      headers: { Authorization: `Bearer ${googleAccessToken.token}` },
-    });
-    await pruefeSheetsAntwort(res);
-    const titel = ((await res.json()).sheets || []).map(x => x.properties.title);
+    const titel = await api('sheet.tabs', { id });
     if (!titel.includes(SD_TABS.personen.tab) || !titel.includes(SD_TABS.konfiguration.tab)) {
       throw new Error('Das ist kein Stammdaten-Sheet (Tabs "Personen" und "Konfiguration" fehlen).');
     }
@@ -8464,7 +8206,7 @@ function renderStammdatenKarte() {
   if (!id) {
     el.innerHTML = `
       <p class="sd-text">${offen
-        ? 'Einrichtungslink erkannt. Zum Abschließen mit Google verbinden und die Stammdaten übernehmen.'
+        ? 'Einrichtungslink erkannt. Zum Abschließen die Google-Verbindung einrichten und die Stammdaten übernehmen.'
         : 'Gemeinsame Stammdaten für beide Geräte: Personen, Partner, Kalender, Lagerorte, Auswahllisten und Vorgaben für die Erkennung im Posteingang.'}</p>
       <div class="backup-aktionen">
         ${offen ? '<button type="button" class="connect-btn" id="sdSetupOffenBtn">Jetzt verbinden</button>'
@@ -8476,7 +8218,7 @@ function renderStammdatenKarte() {
       await legeStammdatenSheetAn();
     });
     document.getElementById('sdSetupOffenBtn')?.addEventListener('click', async () => {
-      if (!isGoogleConnected() && !(await stelleGoogleTokenSicher())) { connectGoogle(); return; }
+      if (!googleBereit()) { showToast('Bitte zuerst die Google-Verbindung einrichten.'); return; }
       verbindeStammdatenSheet(offen);
     });
     document.getElementById('sdVerbindenBtn').addEventListener('click', () => {
@@ -8733,7 +8475,7 @@ function oeffneSdMaske(id) {
   };
   const kalBtn = document.getElementById('sdKalNeuLadenBtn');
   if (kalBtn) kalBtn.onclick = async () => {
-    if (!(await stelleGoogleTokenSicher())) { showToast('Bitte zuerst Google verbinden.'); return; }
+    if (!googleBereit()) { showToast('Bitte zuerst die Google-Verbindung einrichten.'); return; }
     const liste = await fetchGoogleCalendarList();
     if (!liste.length) { showToast('Keine Kalender gefunden – siehe Fehlerlog.'); return; }
     LS.set('ff_calendarListCache', liste);
@@ -8744,7 +8486,7 @@ function oeffneSdMaske(id) {
     showToast(`${liste.length} Kalender geladen ✓`);
   };
   // Google-Kalender beim ersten Öffnen automatisch laden
-  if (_sdReiter === 'kalender' && !(LS.get('ff_calendarListCache', []) || []).length && isGoogleConnected()) kalBtn?.click();
+  if (_sdReiter === 'kalender' && !(LS.get('ff_calendarListCache', []) || []).length && googleBereit()) kalBtn?.click();
   document.getElementById('sdModal').classList.add('open');
   setTimeout(() => document.querySelector('#sdModalFelder input[type="text"], #sdModalFelder select')?.focus(), 50);
 }
@@ -8962,16 +8704,12 @@ async function setzeAufgabePerson(id, pid) {
   }
   save('aufgaben', state.aufgaben.map(x => (x.id === id ? { ...x, notes: notiz } : x)));
   renderAufgaben();
-  if (!(await stelleGoogleTokenSicher())) { showToast('Nicht mit Google verbunden – Zuordnung nur lokal.'); return; }
+  if (!googleBereit()) { showToast('Google-Verbindung nicht eingerichtet – Zuordnung nur lokal.'); return; }
   try {
-    const res = await fetch(`https://tasks.googleapis.com/tasks/v1/lists/${encodeURIComponent(a.googleListId)}/tasks/${encodeURIComponent(a.googleTaskId)}`, {
-      method: 'PATCH',
-      headers: { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ notes: notiz }),
-    });
-    if (!res.ok) throw new Error('Tasks API: ' + res.status);
+    await api('tasks.aktualisieren', { listeId: a.googleListId, aufgabeId: a.googleTaskId, aenderung: { notes: notiz } });
     showToast(p ? `Zugeordnet: ${p.name} ✓` : 'Zuordnung entfernt ✓');
   } catch (err) {
+    if (err.verbindung) return;
     ffLog('fehler', 'google', `Person an Aufgabe „${ohneKuerzel(a.title)}“: ${err.message}`);
     showToast('Konnte Zuordnung nicht zu Google schreiben – siehe Fehlerlog.', 5000);
   }
@@ -9104,7 +8842,7 @@ function schreibeRegelnZuSheets() { return meldeAenderung('regeln'); }
 // Gleicht beim Verbinden/App-Start/↻ alle Bereiche ab und reicht offene
 // Änderungen nach. Wartung vor Regeln (legt ggf. den Tab "Regeln" an).
 async function syncSheets() {
-  if (sdSheetId() && isGoogleConnected()) await synchronisiereStammdaten();
+  if (sdSheetId() && googleBereit()) await synchronisiereStammdaten();
   if (!isSheetsConnected()) return;
   const jobs = [];
   if (isSheetsConnected('vorrat'))  jobs.push(ladeVorratVonSheets(), ladeGegessenVonSheets());
@@ -9493,28 +9231,19 @@ function sendeGegessenWarteschlange() {
     const queue = LS.get('ff_gegessen_offen', []);
     if (!queue.length || !getSheetId('vorrat')) { aktualisiereGegessenStatus(); return; }
     aktualisiereGegessenStatus();
-    if (!(await stelleGoogleTokenSicher())) return;
+    if (!googleBereit()) return;
     try {
       const id = getSheetId('vorrat');
-      const tab = await ermittleTabName(id, 'Gegessen');
       const alle = getGegessen();
       const zeilen = queue.filter(k => alle[k]).map(k => [k, alle[k].datum, alle[k].gericht, alle[k].person || '', alle[k].am]);
-      if (zeilen.length) {
-        const url = `https://sheets.googleapis.com/v4/spreadsheets/${id}/values/${encodeURIComponent(a1(tab, 'A1'))}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ values: zeilen }),
-        });
-        await pruefeSheetsAntwort(res);
-      }
+      if (zeilen.length) await api('sheet.anhaengen', { id, tab: 'Gegessen', exakt: true, werte: zeilen });
       // Nur die gesendeten Schlüssel entfernen (zwischenzeitlich neue bleiben)
       const gesendet = new Set(queue);
       LS.set('ff_gegessen_offen', LS.get('ff_gegessen_offen', []).filter(k => !gesendet.has(k)));
       merkeSheetsFehler('gegessen', null);
     } catch (err) {
       console.error('Gegessen ins Sheet schreiben fehlgeschlagen:', err);
-      merkeSheetsFehler('gegessen', err.message);
+      if (!err.verbindung && !err.offline) merkeSheetsFehler('gegessen', err.message);
     } finally {
       aktualisiereGegessenStatus();
     }
@@ -9537,18 +9266,12 @@ function aktualisiereGegessenStatus() {
 async function ladeGegessenVonSheets() {
   if (!isSheetsConnected('vorrat')) return;
   try {
-    const rows = await ladeSheetTab('vorrat', 'Gegessen');
-    if (rows === null) return;
+    const gelesen = await ladeSheetTab('vorrat', 'Gegessen', true);
+    if (gelesen === null) return;
+    const rows = gelesen.werte || [];
     if (!rows.length) {
-      // neuer Tab: Kopfzeile anlegen
-      const id = getSheetId('vorrat');
-      const tab = await ermittleTabName(id, 'Gegessen');
-      const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values/${encodeURIComponent(a1(tab, 'A1'))}?valueInputOption=RAW`, {
-        method: 'PUT',
-        headers: { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ values: [GEGESSEN_SPALTEN] }),
-      });
-      await pruefeSheetsAntwort(res);
+      // neuer Tab: Kopfzeile anlegen (nur wenn er inzwischen nicht woanders gefüllt wurde)
+      await api('sheet.schreiben', { id: getSheetId('vorrat'), tab: gelesen.tab, werte: [GEGESSEN_SPALTEN], spalten: GEGESSEN_SPALTEN.length, basis: gelesen.basis });
     }
     const alle = getGegessen();
     rows.forEach(([key, datum, gericht, person, am]) => {
@@ -9560,7 +9283,7 @@ async function ladeGegessenVonSheets() {
     await sendeGegessenWarteschlange(); // eigene offene Haken nachreichen
   } catch (err) {
     console.error('Gegessen von Sheets laden fehlgeschlagen:', err);
-    merkeSheetsFehler('gegessen', err.message);
+    if (!err.verbindung && !err.offline) merkeSheetsFehler('gegessen', err.message);
   }
 }
 

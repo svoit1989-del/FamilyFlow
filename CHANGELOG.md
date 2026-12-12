@@ -1,5 +1,15 @@
 # Changelog FamilyFlow
 
+## 2.0.0 – Google-Verbindung über Apps Script (keine stündliche Neuanmeldung mehr)
+- Alle Google-Zugriffe (Kalender, Tasks, Sheets, Drive) laufen über eine Google-Apps-Script-Web-App im eigenen Konto (`apps-script/Code.gs`, Einrichtung: `apps-script/ANLEITUNG.md`). Die Anmeldung im Browser (Google Identity Services, Client-ID, Token, stille Erneuerung) ist entfernt – nichts läuft mehr nach einer Stunde ab.
+- Einstellungen (FamilyFlow: Familie → Verbindungen, Posteingang: ⚙): Karte „Google-Verbindung“ mit Web-App-URL, Schlüssel und „Verbindung testen“. Beides nur in localStorage (`ff_api`), nie im Code, nicht im Backup.
+- App-Start lädt Termine, Aufgaben und alle Sheets-Bereiche (Vorrat, Wartung, Regeln, Gegessen, Stammdaten, Posteingang) mit EINEM Aufruf (`api('init')`).
+- FF-CORE 2.0: `api(aktion, daten)`; Sheets lesen/schreiben über das Backend. Die Konfliktprüfung vor dem Schreiben macht das Backend unter Sperre (`basis`) – bei Konflikt kommt der aktuelle Stand gleich mit und wird neu zusammengeführt. Zusammenführungsregeln unverändert; Spalten der Sheets unverändert.
+- Fehler sind sichtbar: „Google-Verbindung fehlgeschlagen: …“ als Hinweis, im Status der Karte und im Fehlerlog (je Ursache höchstens einmal pro Minute). Aufgaben-Kachel zeigt „Erneut versuchen“.
+- Weitere Google-Konten werden nicht mehr separat angemeldet: deren Kalender in Google für das eigene Konto freigeben, dann erscheinen sie in der Kalenderauswahl. Bisherige Auswahl wird übernommen.
+- Posteingang: Termine, Aufgaben und Drive-Belege über das Backend; Knöpfe „Google neu verbinden“/„Drive freigeben“ entfallen.
+- Service Worker v5.
+
 ## 1.11.0 – Essensvorschläge ohne Beeren, Wäscheständer als Alternative
 - Beeren (Beerenmischung, Blaubeeren, Erdbeeren, Himbeeren …) gehören ins Müsli und werden nicht mehr als Essen oder schnelle Alternative vorgeschlagen (`KEINE_MAHLZEIT_BEGRIFFE`).
 - Folgeaufgaben können Alternativen haben (Inhalt mit „|“ trennen). „Wäsche waschen“ → „Trockner starten“ oder „Wäsche auf den Wäscheständer hängen“; wird eine abgehakt, verschwindet die andere. Gespeicherte Standardregel wird einmalig ergänzt.
