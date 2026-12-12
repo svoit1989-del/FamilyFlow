@@ -1657,6 +1657,26 @@ select.modal-input { background: #fff; }
   font-size: 0.85rem; font-weight: 700;
 }
 .wartung-erledigt-btn:active { background: var(--green); color: #fff; }
+/* Außerplanmäßige Ereignisse */
+.wartung-kopf-btns { display: inline-flex; gap: 6px; }
+.vorschlag-btn.sekundaer { background: var(--cream); color: var(--forest); }
+.em-feld { flex: 1 1 0; min-width: 0; }
+.em-plan-hinweis { font-size: 0.78rem; color: var(--muted); margin: 2px 0 8px; line-height: 1.35; }
+.geraet-verlauf {
+  margin: 4px 0 12px; padding: 8px 12px; border-radius: var(--radius-sm);
+  background: #fff; border: 1.5px dashed var(--cream-dim);
+}
+.geraet-verlauf li { align-items: center; gap: 8px; }
+.geraet-verlauf li.ereignis { cursor: pointer; }
+.geraet-verlauf .gv-links { display: flex; flex-direction: column; min-width: 0; }
+.geraet-verlauf .gv-titel { font-weight: 600; }
+.geraet-verlauf .gv-unter { color: var(--muted); font-size: 0.72rem; }
+.geraet-verlauf .gv-rechts { color: var(--muted); font-size: 0.72rem; text-align: right; white-space: nowrap; }
+.gv-art {
+  display: inline-block; font-size: 0.66rem; font-weight: 700; padding: 1px 6px; margin-right: 4px;
+  border-radius: 99px; background: var(--cream); color: var(--forest); vertical-align: 1px;
+}
+.gv-art.plan { background: rgba(76,138,90,.15); color: var(--green); }
 
 /* ===== TOAST ===== */
 .ff-toast {
@@ -2028,7 +2048,10 @@ select.modal-input { background: #fff; }
     <section class="view" id="view-wartung">
       <div class="view-header-row">
         <div class="view-header">Wartung</div>
-        <button class="vorschlag-btn" id="wartungNeuBtn">+ Aufgabe</button>
+        <span class="wartung-kopf-btns">
+          <button class="vorschlag-btn sekundaer" id="wartungEreignisBtn" title="Außerplanmäßig getauscht, aufgefüllt, repariert …">+ Ereignis</button>
+          <button class="vorschlag-btn" id="wartungNeuBtn">+ Aufgabe</button>
+        </span>
       </div>
       <div id="wartungFilter" class="filter-chips"></div>
       <div id="wartungListe"></div>
@@ -2207,6 +2230,42 @@ select.modal-input { background: #fff; }
           <button class="modal-btn danger" id="wmLoeschen" style="display:none;">Löschen</button>
           <button class="modal-btn secondary" id="wmAbbrechen">Abbrechen</button>
           <button class="modal-btn primary" id="wmSpeichern">Speichern</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- WARTUNG: AUSSERPLANMÄSSIGES EREIGNIS -->
+    <div class="modal-overlay" id="ereignisModal">
+      <div class="modal-box">
+        <div class="modal-title" id="ereignisModalTitel">Ereignis erfassen</div>
+        <p class="modal-hint">Für alles, was nicht im Wartungsplan steht: Teil getauscht, etwas aufgefüllt, repariert …</p>
+        <label class="modal-label">Gerät</label>
+        <input class="modal-input" id="emGeraet" autocomplete="off" placeholder="z.B. Geschirrspüler" />
+        <div class="vorschlag-chips" id="emGeraetChips"></div>
+        <label class="modal-label">Art</label>
+        <select class="modal-input" id="emArt"></select>
+        <label class="modal-label">Was?</label>
+        <input class="modal-input" id="emWas" autocomplete="off" placeholder="z.B. Regeneriersalz nachgefüllt" />
+        <div class="vorschlag-chips" id="emWasChips"></div>
+        <label class="modal-label">Datum</label>
+        <input class="modal-input" id="emDatum" type="date" />
+        <div class="wm-intervall-row">
+          <div class="em-feld">
+            <label class="modal-label">Menge (optional)</label>
+            <input class="modal-input" id="emMenge" autocomplete="off" placeholder="z.B. 1 kg" />
+          </div>
+          <div class="em-feld">
+            <label class="modal-label">Kosten € (optional)</label>
+            <input class="modal-input" id="emKosten" inputmode="decimal" autocomplete="off" placeholder="z.B. 12,90" />
+          </div>
+        </div>
+        <label class="modal-label">Notiz (optional)</label>
+        <input class="modal-input" id="emNotiz" placeholder="z.B. Teilenummer, Händler" />
+        <div class="em-plan-hinweis" id="emPlanHinweis" style="display:none;"></div>
+        <div class="modal-actions">
+          <button class="modal-btn danger" id="emLoeschen" style="display:none;">Löschen</button>
+          <button class="modal-btn secondary" id="emAbbrechen">Abbrechen</button>
+          <button class="modal-btn primary" id="emSpeichern">Speichern</button>
         </div>
       </div>
     </div>
@@ -2552,7 +2611,7 @@ async function ermittleTabNameIntern(spreadsheetId, bevorzugt, exakt = false) {
   _tabNameCache[cacheKey] = rueckfall;
   return rueckfall;
 }
-const TABS_NUR_EXAKT = ['Regeln', 'Gegessen'];
+const TABS_NUR_EXAKT = ['Regeln', 'Gegessen', 'Protokoll'];
 async function legeSheetTabAn(spreadsheetId, titel) {
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`;
   const res = await fetch(url, {
@@ -6201,15 +6260,17 @@ function renderWartung() {
   const filterWrap = document.getElementById('wartungFilter');
   if (!wrap) return;
   const alle = getWartungMitStatus();
+  const protokoll = getProtokoll();
 
-  if (!alle.length) {
+  if (!alle.length && !protokoll.length) {
     if (filterWrap) filterWrap.innerHTML = '';
-    wrap.innerHTML = '<div class="empty-state">Noch keine Wartungsaufgaben. Über "+ Aufgabe" anlegen.</div>';
+    wrap.innerHTML = '<div class="empty-state">Noch keine Wartungsaufgaben. Über "+ Aufgabe" anlegen – oder außerplanmäßig Getauschtes/Aufgefülltes über "+ Ereignis" erfassen.</div>';
     return;
   }
 
   // ── Gerätefilter als Chips: "Alle" + jedes Gerät (mit Anzahl fälliger) ──
-  const geraete = [...new Set(alle.map(w => w.geraet || 'Ohne Gerät'))].sort((a, b) => a.localeCompare(b, 'de'));
+  // Geräte mit Plan-Aufgaben und solche, die nur Ereignisse haben
+  const geraete = [...new Set([...alle, ...protokoll].map(w => w.geraet || 'Ohne Gerät'))].sort((a, b) => a.localeCompare(b, 'de'));
   if (_wartungFilter && !geraete.includes(_wartungFilter)) _wartungFilter = ''; // Gerät existiert nicht mehr
   const faelligAnzahl = g => alle.filter(w => (w.geraet || 'Ohne Gerät') === g && (w.istUeberfaellig || w.istBaldFaellig)).length;
 
@@ -6229,12 +6290,16 @@ function renderWartung() {
 
   const liste = _wartungFilter ? alle.filter(w => (w.geraet || 'Ohne Gerät') === _wartungFilter) : alle;
 
-  // Nach Gerät gruppieren
+  // Nach Gerät gruppieren (Groß-/Kleinschreibung der Ereignisse egal)
   const nachGeraet = {};
   liste.forEach(w => {
     const g = w.geraet || 'Ohne Gerät';
     if (!nachGeraet[g]) nachGeraet[g] = [];
     nachGeraet[g].push(w);
+  });
+  const ereignisseVon = g => protokoll.filter(e => normKey(e.geraet || 'Ohne Gerät') === normKey(g));
+  geraete.filter(g => !_wartungFilter || g === _wartungFilter).forEach(g => {
+    if (!Object.keys(nachGeraet).some(k => normKey(k) === normKey(g))) nachGeraet[g] = [];
   });
 
   const fmtLang = d => new Date(d).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -6242,6 +6307,7 @@ function renderWartung() {
   wrap.innerHTML = Object.keys(nachGeraet).sort((a, b) => a.localeCompare(b, 'de')).map(geraet => `
     <div class="vorrat-kategorie">
       <div class="vorrat-kat-header">${geraet}</div>
+      ${geraetVerlaufHtml(geraet, LS.get('ff_wartung', []).filter(w => normKey(w.geraet || 'Ohne Gerät') === normKey(geraet)), ereignisseVon(geraet))}
       ${nachGeraet[geraet].map(w => {
         let badge = '<span class="vorrat-mhd-badge">kein Termin</span>';
         if (w.laeufe !== undefined) {
@@ -6308,6 +6374,8 @@ function renderWartung() {
     b.addEventListener('click', () => openWartungModal(b.dataset.wid)));
   wrap.querySelectorAll('.wartung-erledigt-btn').forEach(b =>
     b.addEventListener('click', () => wartungErledigt(b.dataset.wid)));
+  wrap.querySelectorAll('.geraet-verlauf li.ereignis').forEach(li =>
+    li.addEventListener('click', () => openEreignisModal(li.dataset.eid)));
 }
 
 // "Heute erledigt": zuletztErledigt = heute und Eintrag in die Historie.
@@ -6325,6 +6393,269 @@ function wartungErledigt(id) {
   renderWartung();
   if (state.activeView === 'home') renderAufgaben();
   showToast('Wartung erledigt ✓');
+}
+
+// ── AUSSERPLANMÄSSIGE EREIGNISSE (Protokoll je Gerät) ─────────
+// Alles, was nicht im Wartungsplan steht: Teil getauscht, etwas aufgefüllt,
+// repariert … Gespeichert in ff_wartung_protokoll, synchronisiert über den
+// Tab "Protokoll" im Wartung-Sheet. Passt ein Ereignis zu einer geplanten
+// Aufgabe desselben Geräts, fragt die App, ob es als erledigte Wartung zählt
+// (dann wird der Plan-Zähler zurückgesetzt und das Ereignis verknüpft).
+const EREIGNIS_ARTEN = [
+  { id: 'austausch',  label: 'Austausch' },
+  { id: 'auffuellen', label: 'Auffüllen' },
+  { id: 'reparatur',  label: 'Reparatur' },
+  { id: 'reinigung',  label: 'Reinigung' },
+  { id: 'sonstiges',  label: 'Sonstiges' },
+];
+const ereignisArtLabel = id => (EREIGNIS_ARTEN.find(a => a.id === id) || EREIGNIS_ARTEN[EREIGNIS_ARTEN.length - 1]).label;
+function ereignisArtVonText(t) {
+  const n = normKey(String(t || ''));
+  return (EREIGNIS_ARTEN.find(a => a.id === n || normKey(a.label) === n) || EREIGNIS_ARTEN[EREIGNIS_ARTEN.length - 1]).id;
+}
+// "12,90" / "12.90" / "1.234,50 €" -> Zahl; leer/ungültig -> null
+function parseKosten(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  let t = String(v).replace(/[€\s]/g, '');
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  const n = parseFloat(t);
+  return isFinite(n) ? Math.round(n * 100) / 100 : null;
+}
+const fmtEuro = n => n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+
+function getProtokoll() { return LS.get('ff_wartung_protokoll', []); }
+function speichereProtokoll(liste) {
+  LS.set('ff_wartung_protokoll', liste);
+  schreibeProtokollZuSheets();
+}
+
+// Grobe Übereinstimmung "Was" ↔ geplante Aufgabe: gemeinsames Hauptwort
+// (Wortanfang, ohne typische Tätigkeitswörter wie "wechseln", "getauscht").
+const EREIGNIS_FUELLWOERTER = ['wechseln', 'gewechselt', 'tauschen', 'getauscht', 'austauschen', 'ausgetauscht',
+  'ersetzen', 'ersetzt', 'erneuern', 'erneuert', 'auffüllen', 'aufgefüllt', 'nachfüllen', 'nachgefüllt', 'füllen',
+  'gefüllt', 'reinigen', 'gereinigt', 'sauber', 'machen', 'gemacht', 'prüfen', 'geprüft', 'kontrollieren',
+  'kontrolliert', 'reparieren', 'repariert', 'neuer', 'neues', 'neue', 'alte', 'alter', 'altes'];
+function ereignisWoerter(text) {
+  return normKey(text).split(/[^a-z0-9äöüß]+/)
+    .filter(w => w.length >= 4 && !EREIGNIS_FUELLWOERTER.includes(w));
+}
+// gleicher Wortanfang (Filter/Filters) oder Teil eines zusammengesetzten
+// Worts (Regeneriersalz ↔ Salz, Wasserfilter ↔ Filter)
+const woerterPassen = (a, b) => a.slice(0, 5) === b.slice(0, 5) || a.includes(b) || b.includes(a);
+function passendePlanAufgabe(geraet, was) {
+  const ew = ereignisWoerter(was);
+  if (!ew.length) return null;
+  const gKey = normKey(geraet);
+  return LS.get('ff_wartung', []).find(w => normKey(w.geraet) === gKey
+    && ereignisWoerter(w.aufgabe).some(p => ew.some(e => woerterPassen(e, p)))) || null;
+}
+
+// Ereignis zählt als Wartung: Datum in die Historie, "zuletzt erledigt"
+// nur nach vorne schieben (ein nachgetragenes altes Datum setzt nichts zurück).
+function planAufgabeAlsErledigtZaehlen(wartungId, datum) {
+  const liste = LS.get('ff_wartung', []).map(w => {
+    if (w.id !== wartungId) return w;
+    const historie = sortiereHistorie([datum, ...(w.historie || [])]);
+    const neu = { ...w, historie, zuletztErledigt: historie[0] };
+    if (!w.intervall && (!w.zuletztErledigt || datum >= w.zuletztErledigt)) neu.naechsteFaelligkeit = null;
+    if (w.intervall && w.einheit !== 'laeufe') neu.naechsteFaelligkeit = berechneNaechsteFaelligkeit(neu);
+    return neu;
+  });
+  LS.set('ff_wartung', liste);
+  schreibeWartungZuSheets();
+}
+// Verknüpfung lösen (Ereignis gelöscht): Datum wieder aus der Historie nehmen
+function planAufgabeErledigtEntfernen(wartungId, datum) {
+  const liste = LS.get('ff_wartung', []).map(w => {
+    if (w.id !== wartungId) return w;
+    const historie = (w.historie || []).filter(d => d !== datum);
+    const neu = { ...w, historie, zuletztErledigt: historie[0] || null };
+    if (w.intervall && w.einheit !== 'laeufe') neu.naechsteFaelligkeit = berechneNaechsteFaelligkeit(neu);
+    return neu;
+  });
+  LS.set('ff_wartung', liste);
+  schreibeWartungZuSheets();
+}
+
+let _ereignisEditId = null;
+
+function openEreignisModal(id) {
+  _ereignisEditId = id || null;
+  const e = id ? getProtokoll().find(x => x.id === id) : null;
+  document.getElementById('ereignisModalTitel').textContent = e ? 'Ereignis bearbeiten' : 'Ereignis erfassen';
+  const art = document.getElementById('emArt');
+  art.innerHTML = EREIGNIS_ARTEN.map(a => `<option value="${a.id}">${a.label}</option>`).join('');
+  art.value = e?.art || 'austausch';
+  document.getElementById('emGeraet').value = e?.geraet ?? (_wartungFilter && _wartungFilter !== 'Ohne Gerät' ? _wartungFilter : '');
+  document.getElementById('emWas').value    = e?.was ?? '';
+  document.getElementById('emDatum').value  = e?.datum || today();
+  document.getElementById('emMenge').value  = e?.menge ?? '';
+  document.getElementById('emKosten').value = e?.kosten != null ? String(e.kosten).replace('.', ',') : '';
+  document.getElementById('emNotiz').value  = e?.notiz ?? '';
+  document.getElementById('emLoeschen').style.display = e ? '' : 'none';
+  renderEreignisChips();
+  document.getElementById('ereignisModal').classList.add('open');
+}
+
+// Geräte: aus Wartungsplan, Katalog und Protokoll. "Was"-Vorschläge: frühere
+// Ereignisse des Geräts (häufigste zuerst) – ein Tipp übernimmt auch die Art.
+function renderEreignisChips() {
+  const gWert = document.getElementById('emGeraet').value;
+  const wWert = document.getElementById('emWas').value;
+  const gKey = normKey(gWert), wKey = normKey(wWert);
+  const prot = getProtokoll();
+  const geraete = [...new Set([...getWartungKatalog().map(x => x.geraet.trim()), ...prot.map(x => x.geraet.trim())]
+    .filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
+  const bekannt = geraete.some(g => normKey(g) === gKey);
+  const gChips = bekannt ? [] : geraete.filter(g => !gKey || normKey(g).includes(gKey)).slice(0, 12);
+  document.getElementById('emGeraetChips').innerHTML = gChips
+    .map(g => `<button type="button" class="vorschlag-chip" data-geraet="${escAttr(g)}">${escAttr(g)}</button>`).join('');
+
+  let wChips = [];
+  if (gKey) {
+    const zaehler = {};
+    prot.filter(x => normKey(x.geraet) === gKey).forEach(x => {
+      const k = normKey(x.was);
+      if (!zaehler[k]) zaehler[k] = { was: x.was.trim(), art: x.art, n: 0 };
+      zaehler[k].n++;
+    });
+    wChips = Object.values(zaehler)
+      .filter(x => normKey(x.was) !== wKey && (!wKey || normKey(x.was).includes(wKey)))
+      .sort((a, b) => b.n - a.n || a.was.localeCompare(b.was, 'de')).slice(0, 10);
+  }
+  document.getElementById('emWasChips').innerHTML = wChips
+    .map(x => `<button type="button" class="vorschlag-chip" data-was="${escAttr(x.was)}" data-art="${x.art}">${escAttr(x.was)}</button>`).join('');
+
+  document.querySelectorAll('#emGeraetChips .vorschlag-chip').forEach(b => b.addEventListener('pointerdown', ev => {
+    ev.preventDefault();
+    schluckeNaechstenKlick();
+    document.getElementById('emGeraet').value = b.dataset.geraet;
+    renderEreignisChips();
+    document.getElementById('emWas').focus();
+  }));
+  document.querySelectorAll('#emWasChips .vorschlag-chip').forEach(b => b.addEventListener('pointerdown', ev => {
+    ev.preventDefault();
+    schluckeNaechstenKlick();
+    document.getElementById('emWas').value = b.dataset.was;
+    document.getElementById('emArt').value = b.dataset.art;
+    renderEreignisChips();
+  }));
+  aktualisiereEreignisPlanHinweis();
+}
+
+// Zeigt schon beim Tippen, welche geplante Aufgabe passen würde
+function aktualisiereEreignisPlanHinweis() {
+  const el = document.getElementById('emPlanHinweis');
+  const e = _ereignisEditId ? getProtokoll().find(x => x.id === _ereignisEditId) : null;
+  const verknuepft = e?.wartungId && LS.get('ff_wartung', []).find(w => w.id === e.wartungId);
+  const treffer = verknuepft || passendePlanAufgabe(document.getElementById('emGeraet').value, document.getElementById('emWas').value);
+  el.style.display = treffer ? '' : 'none';
+  if (!treffer) return;
+  el.textContent = verknuepft
+    ? `🔧 Zählt als Wartung „${verknuepft.aufgabe}“.`
+    : `🔧 Passt zu „${treffer.aufgabe}“ im Wartungsplan – beim Speichern wird gefragt, ob es als erledigt zählt.`;
+}
+
+function setupEreignisModal() {
+  const close = () => document.getElementById('ereignisModal').classList.remove('open');
+  document.getElementById('emAbbrechen').addEventListener('click', close);
+  document.getElementById('emGeraet').addEventListener('input', renderEreignisChips);
+  document.getElementById('emWas').addEventListener('input', renderEreignisChips);
+
+  document.getElementById('emSpeichern').addEventListener('click', () => {
+    const geraet = document.getElementById('emGeraet').value.trim();
+    const was = document.getElementById('emWas').value.trim();
+    const datum = document.getElementById('emDatum').value || today();
+    if (!geraet || !was) { showToast('Bitte Gerät und „Was?“ angeben.'); return; }
+    const kostenRaw = document.getElementById('emKosten').value.trim();
+    const kosten = parseKosten(kostenRaw);
+    if (kostenRaw && kosten === null) { showToast('Kosten bitte als Zahl angeben, z. B. 12,90.'); return; }
+
+    const liste = getProtokoll();
+    const alt = _ereignisEditId ? liste.find(x => x.id === _ereignisEditId) : null;
+    const eintrag = {
+      id: alt?.id || ('wp_' + uid()),
+      datum, geraet, was,
+      art: document.getElementById('emArt').value,
+      menge: document.getElementById('emMenge').value.trim(),
+      kosten,
+      notiz: document.getElementById('emNotiz').value.trim(),
+      wartungId: alt?.wartungId || '',
+    };
+
+    // Verknüpfte Plan-Aufgabe: geändertes Datum nachziehen
+    if (alt?.wartungId && alt.datum !== datum) {
+      planAufgabeErledigtEntfernen(alt.wartungId, alt.datum);
+      planAufgabeAlsErledigtZaehlen(alt.wartungId, datum);
+    }
+    // Noch nicht verknüpft: passt es zu einer geplanten Aufgabe? -> nachfragen
+    if (!eintrag.wartungId) {
+      const plan = passendePlanAufgabe(geraet, was);
+      if (plan && confirm(`„${was}“ passt zu „${plan.aufgabe}“ im Wartungsplan (${plan.geraet}).\n\nAls erledigte Wartung zählen? Der Zähler bzw. die nächste Fälligkeit startet dann ab ${new Date(datum).toLocaleDateString('de-DE')}.`)) {
+        eintrag.wartungId = plan.id;
+        planAufgabeAlsErledigtZaehlen(plan.id, datum);
+      }
+    }
+
+    speichereProtokoll(alt ? liste.map(x => x.id === alt.id ? eintrag : x) : [eintrag, ...liste]);
+    close();
+    renderWartung();
+    if (state.activeView === 'home') renderAufgaben();
+    showToast(alt ? 'Ereignis gespeichert ✓' : (eintrag.wartungId ? 'Ereignis erfasst, Wartung zurückgesetzt ✓' : 'Ereignis erfasst ✓'));
+  });
+
+  document.getElementById('emLoeschen').addEventListener('click', () => {
+    if (!_ereignisEditId) return;
+    const e = getProtokoll().find(x => x.id === _ereignisEditId);
+    if (!e || !confirm('Ereignis endgültig löschen?')) return;
+    const plan = e.wartungId && LS.get('ff_wartung', []).find(w => w.id === e.wartungId);
+    if (plan && (plan.historie || []).includes(e.datum)
+        && confirm(`Das Ereignis zählte als Wartung „${plan.aufgabe}“. Den Eintrag vom ${new Date(e.datum).toLocaleDateString('de-DE')} auch dort aus dem Verlauf nehmen?`)) {
+      planAufgabeErledigtEntfernen(plan.id, e.datum);
+    }
+    speichereProtokoll(getProtokoll().filter(x => x.id !== e.id));
+    close();
+    renderWartung();
+    if (state.activeView === 'home') renderAufgaben();
+    showToast('Ereignis gelöscht ✓');
+  });
+
+  document.getElementById('wartungEreignisBtn').addEventListener('click', () => openEreignisModal(null));
+}
+
+// Geräte-Verlauf: außerplanmäßige Ereignisse + erledigte Plan-Wartungen,
+// neueste zuerst; Kosten summiert. Ereignisse lassen sich antippen (bearbeiten).
+function geraetVerlaufHtml(geraet, planAufgaben, ereignisse) {
+  const fmt = d => new Date(d).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const planIds = new Set();
+  const zeilen = ereignisse.map(e => { if (e.wartungId) planIds.add(e.wartungId + '|' + e.datum); return { datum: e.datum, e }; });
+  planAufgaben.forEach(w => (w.historie || []).forEach(d => {
+    if (!planIds.has(w.id + '|' + d)) zeilen.push({ datum: d, w }); // als Ereignis erfasst -> nicht doppelt
+  }));
+  if (!ereignisse.length) return ''; // ohne Ereignisse reicht der Verlauf je Aufgabe
+  zeilen.sort((a, b) => b.datum.localeCompare(a.datum));
+  const summe = ereignisse.reduce((s, e) => s + (e.kosten || 0), 0);
+  const hatKosten = ereignisse.some(e => e.kosten != null);
+  return `
+    <details class="wartung-historie geraet-verlauf">
+      <summary>Geräte-Verlauf · ${ereignisse.length} außerplanmäßig${hatKosten ? ` · ${fmtEuro(summe)}` : ''}</summary>
+      <ul>
+        ${zeilen.map(z => z.e ? `
+          <li class="ereignis" data-eid="${z.e.id}">
+            <span class="gv-links">
+              <span class="gv-titel"><span class="gv-art">${ereignisArtLabel(z.e.art)}</span>${escHtml(z.e.was)}</span>
+              ${[z.e.menge, z.e.notiz, z.e.wartungId ? '🔧 zählt als Wartung' : ''].filter(Boolean).length
+                ? `<span class="gv-unter">${[z.e.menge, z.e.notiz, z.e.wartungId ? '🔧 zählt als Wartung' : ''].filter(Boolean).map(escHtml).join(' · ')}</span>` : ''}
+            </span>
+            <span class="gv-rechts">${fmt(z.datum)}${z.e.kosten != null ? `<br>${fmtEuro(z.e.kosten)}` : ''}</span>
+          </li>` : `
+          <li>
+            <span class="gv-links"><span class="gv-titel"><span class="gv-art plan">Plan</span>${escHtml(z.w.aufgabe)}</span></span>
+            <span class="gv-rechts">${fmt(z.datum)}</span>
+          </li>`).join('')}
+      </ul>
+    </details>`;
 }
 
 let _wartungEditId = null;
@@ -6681,7 +7012,7 @@ function sammleBackupDaten() {
 function backupUebersicht(daten) {
   const anzahl = k => Array.isArray(daten[k]) ? daten[k].length : 0;
   const teile = [
-    ['Vorrat', anzahl('ff_vorrat')], ['Wartung', anzahl('ff_wartung')], ['Regeln', anzahl('ff_regeln')],
+    ['Vorrat', anzahl('ff_vorrat')], ['Wartung', anzahl('ff_wartung')], ['Wartungs-Ereignisse', anzahl('ff_wartung_protokoll')], ['Regeln', anzahl('ff_regeln')],
     ['Einkauf', anzahl('ff_einkauf')], ['Aufgaben', anzahl('ff_aufgaben')], ['Gerichte', anzahl('ff_gerichtPool')],
   ].filter(([, n]) => n > 0).map(([t, n]) => `${n} ${t}`);
   return teile.join(', ') || 'keine Listen';
@@ -7634,6 +7965,7 @@ function init() {
   setupSheetsModal();
   setupVorratModal();
   setupWartungModal();
+  setupEreignisModal();
   setupRegelModal();
   setupBackup();
   setupSyncPanel();
@@ -8328,7 +8660,7 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
 
 // ── FF-CORE: Anbindung von FamilyFlow ─────────────────────────
 ffApp.name = 'FamilyFlow';
-ffApp.version = '1.12.1';
+ffApp.version = '1.13.0';
 ffHooks.googleVerbunden = () => onGoogleConnected();
 ffHooks.statusGeaendert = () => { if (document.getElementById('sheetsStatus')) renderConnections(); };
 ffHooks.offeneNachreichen = () => { if (LS.get('ff_gegessen_offen', []).length) sendeGegessenWarteschlange(); };
@@ -9139,6 +9471,46 @@ registriereSyncBereich('wartung', {
 function ladeWartungVonSheets()    { return synchronisiereBereich('wartung'); }
 function schreibeWartungZuSheets() { return meldeAenderung('wartung'); }
 
+// ── PROTOKOLL ↔ SHEETS (Tab "Protokoll" im Wartung-Sheet) ─────
+// Außerplanmäßige Ereignisse (Austausch, Auffüllen, Reparatur …)
+const PROTOKOLL_SHEET_SPALTEN = ['ID','Datum','Gerät','Art','Was','Menge','Kosten','Notiz','WartungID','ZuletztGeändert'];
+function protokollZuZeile(e) {
+  return [
+    e.id, datumZuSheet(e.datum), e.geraet, ereignisArtLabel(e.art), e.was,
+    e.menge ?? '', e.kosten ?? '', e.notiz ?? '', e.wartungId ?? '', new Date().toISOString(),
+  ];
+}
+function zeileZuProtokoll(z) {
+  const [id, datum, geraet, art, was, menge, kosten, notiz, wartungId] = z;
+  if (!geraet && !was) return null;
+  return {
+    id: id || ('wp_' + uid()),
+    datum: datumVonSheet(datum) || today(),
+    geraet: String(geraet || '').trim(),
+    art: ereignisArtVonText(art),
+    was: String(was || '').trim(),
+    menge: String(menge ?? '').trim(),
+    kosten: parseKosten(kosten),
+    notiz: String(notiz ?? '').trim(),
+    wartungId: String(wartungId ?? '').trim(),
+  };
+}
+registriereSyncBereich('wartung_protokoll', {
+  label: 'Wartung-Protokoll',
+  sheetId: () => getSheetId('wartung'),
+  tab: 'Protokoll',
+  tabExakt: true,
+  spalten: PROTOKOLL_SHEET_SPALTEN,
+  lesen: () => getProtokoll(),
+  schreiben: (items) => LS.set('ff_wartung_protokoll', items.sort((a, b) => b.datum.localeCompare(a.datum))),
+  zuZeile: protokollZuZeile,
+  vonZeile: zeileZuProtokoll,
+  titel: (e) => [e.geraet, e.was].filter(Boolean).join(' – '),
+  idPraefix: 'wp_',
+});
+function ladeProtokollVonSheets()    { return synchronisiereBereich('wartung_protokoll'); }
+function schreibeProtokollZuSheets() { return meldeAenderung('wartung_protokoll'); }
+
 // ── REGELN ↔ SHEETS (Tab "Regeln" im Wartung-Sheet) ───────────
 const REGELN_SHEET_SPALTEN = ['ID','Auslöser','Typ','Inhalt','Versatz','ZuletztGeändert'];
 
@@ -9185,7 +9557,7 @@ async function syncSheets() {
   if (!isSheetsConnected()) return;
   const jobs = [];
   if (isSheetsConnected('vorrat'))  jobs.push(ladeVorratVonSheets(), ladeGegessenVonSheets());
-  if (isSheetsConnected('wartung')) jobs.push(ladeWartungVonSheets().then(ladeRegelnVonSheets));
+  if (isSheetsConnected('wartung')) jobs.push(ladeWartungVonSheets().then(ladeRegelnVonSheets).then(ladeProtokollVonSheets));
   await Promise.all(jobs);
   migriereLagerorte(); // einmalig, S3
 }
