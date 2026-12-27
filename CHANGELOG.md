@@ -1,5 +1,11 @@
 # Changelog FamilyFlow
 
+## 1.14.1 – Fix: Folgeaufgaben zählen als Geräte-Nutzung
+- Abgehakte Folgeaufgaben aus Regeln (z. B. „Trockner starten“) zählten nicht für Nutzung und Lauf-Zähler: Sie sind keine echten Aufgaben, ihre Haken lagen nur auf dem Gerät und verfielen nach 30 Tagen.
+- Neu: dauerhaftes Nutzungs-Protokoll (`ff_geraet_nutzung`). Abhaken trägt ein, Aufheben entfernt. Dashboard, Lauf-Zähler und Nutzungsstatistik zählen echte Aufgaben und Folgeaufgaben zusammen.
+- Synchronisiert über den neuen Tab „Nutzung“ im Wartung-Sheet (wird automatisch angelegt), damit alle Geräte gleich zählen.
+- Einmalig übernommen: Folgeaufgaben, die in den letzten 30 Tagen auf diesem Gerät abgehakt wurden.
+
 ## 1.14.0 – Wartung: Übersicht (Dashboard)
 - Die Wartung hat zwei Reiter: „Übersicht“ (öffnet sich zuerst) und „Aufgaben“ (die bisherige Liste mit Gerätefilter).
 - Kennzahlen oben: überfällige und bald fällige Aufgaben, Anzahl Geräte, Kosten des laufenden Jahres aus den Ereignissen (nur wenn vorhanden).

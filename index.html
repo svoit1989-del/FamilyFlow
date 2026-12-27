@@ -2655,7 +2655,7 @@ async function ermittleTabNameIntern(spreadsheetId, bevorzugt, exakt = false) {
   _tabNameCache[cacheKey] = rueckfall;
   return rueckfall;
 }
-const TABS_NUR_EXAKT = ['Regeln', 'Gegessen', 'Protokoll'];
+const TABS_NUR_EXAKT = ['Regeln', 'Gegessen', 'Protokoll', 'Nutzung'];
 async function legeSheetTabAn(spreadsheetId, titel) {
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`;
   const res = await fetch(url, {
@@ -4423,6 +4423,52 @@ function setzeRegelErledigt(id, erledigt) {
   Object.keys(am).forEach(k => { if (am[k] < grenze) delete am[k]; });
   LS.set('ff_regel_erledigt', Array.from(ids));
   LS.set('ff_regel_erledigt_am', am);
+  merkeRegelNutzung(id, erledigt);
+}
+
+// ── NUTZUNGS-PROTOKOLL (abgehakte Folgeaufgaben) ──────────────
+// Folgeaufgaben aus Regeln („Trockner starten“) sind keine echten Aufgaben
+// und ihre Haken verfallen nach 30 Tagen. Damit sie für Geräte-Nutzung und
+// Lauf-Zähler zählen, kommen sie dauerhaft in ff_geraet_nutzung
+// ({ id, titel, am }) und werden über den Tab "Nutzung" im Wartung-Sheet
+// auf alle Geräte verteilt.
+function regelTitelVonId(id) {
+  if (!String(id).startsWith('regel-')) return null;
+  const r = getRegeln().find(x => x.typ === 'folge' && id.startsWith(`regel-${x.id}-`));
+  if (!r) return null;
+  const alt = id.match(/-alt(\d+)$/);
+  return regelOptionen(r.inhalt)[alt ? parseInt(alt[1], 10) : 0] || null;
+}
+function merkeRegelNutzung(id, erledigt, am = today()) {
+  const titel = regelTitelVonId(id);
+  if (!titel) return;
+  const liste = LS.get('ff_geraet_nutzung', []);
+  const ohne = liste.filter(n => n.id !== id);
+  const neu = erledigt ? [{ id, titel, am }, ...ohne] : ohne;
+  if (neu.length === liste.length && !erledigt) return;
+  LS.set('ff_geraet_nutzung', neu);
+  if (typeof schreibeNutzungZuSheets === 'function') schreibeNutzungZuSheets();
+}
+// Einmalig: Haken der letzten 30 Tage ins Protokoll übernehmen
+function migriereRegelNutzung() {
+  if (LS.get('ff_geraet_nutzung_migriert', false)) return;
+  const liste = LS.get('ff_geraet_nutzung', []);
+  const vorhanden = new Set(liste.map(n => n.id));
+  const am = LS.get('ff_regel_erledigt_am', {});
+  const neu = Object.keys(am).filter(id => !vorhanden.has(id))
+    .map(id => ({ id, titel: regelTitelVonId(id), am: am[id] })).filter(n => n.titel);
+  if (neu.length) {
+    LS.set('ff_geraet_nutzung', [...neu, ...liste]);
+    schreibeNutzungZuSheets();
+  }
+  LS.set('ff_geraet_nutzung_migriert', true);
+}
+// Alles Erledigte, was als Nutzung zählen kann: echte Aufgaben + Folgeaufgaben
+function erledigteNutzungen() {
+  const echte = state.aufgaben.filter(a => a.done && a.erledigtAm)
+    .map(a => ({ id: a.id, title: a.title, erledigtAm: a.erledigtAm }));
+  const folge = LS.get('ff_geraet_nutzung', []).map(n => ({ id: n.id, title: n.titel, erledigtAm: n.am }));
+  return [...echte, ...folge];
 }
 
 function regelOptionen(inhalt) {
@@ -6198,8 +6244,7 @@ function aufgabeZaehltFuerGeraet(titel, geraet) {
 // Anzahl erledigter passender Aufgaben NACH dem Tag „zuletzt erledigt"
 function zaehleLaeufeSeit(geraet, seitDatum) {
   const gesehen = new Set();
-  return state.aufgaben.filter(a => {
-    if (!a.done || !a.erledigtAm) return false;
+  return erledigteNutzungen().filter(a => {
     if (seitDatum && a.erledigtAm <= seitDatum) return false;
     if (!aufgabeZaehltFuerGeraet(a.title, geraet)) return false;
     if (gesehen.has(a.id)) return false;
@@ -6225,8 +6270,8 @@ function statistikAusDaten(daten) {
 function geraeteNutzung(geraet) {
   const gesehen = new Set();
   const daten = [];
-  state.aufgaben.forEach(a => {
-    if (!a.done || !a.erledigtAm || gesehen.has(a.id)) return;
+  erledigteNutzungen().forEach(a => {
+    if (gesehen.has(a.id)) return;
     if (!aufgabeZaehltFuerGeraet(a.title, geraet)) return;
     gesehen.add(a.id);
     daten.push(a.erledigtAm);
@@ -8163,6 +8208,7 @@ function init() {
   setupVorratModal();
   setupWartungModal();
   setupEreignisModal();
+  migriereRegelNutzung(); // einmalig: abgehakte Folgeaufgaben als Nutzung
   setupRegelModal();
   setupBackup();
   setupSyncPanel();
@@ -8857,7 +8903,7 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
 
 // ── FF-CORE: Anbindung von FamilyFlow ─────────────────────────
 ffApp.name = 'FamilyFlow';
-ffApp.version = '1.14.0';
+ffApp.version = '1.14.1';
 ffHooks.googleVerbunden = () => onGoogleConnected();
 ffHooks.statusGeaendert = () => { if (document.getElementById('sheetsStatus')) renderConnections(); };
 ffHooks.offeneNachreichen = () => { if (LS.get('ff_gegessen_offen', []).length) sendeGegessenWarteschlange(); };
@@ -9708,6 +9754,30 @@ registriereSyncBereich('wartung_protokoll', {
 function ladeProtokollVonSheets()    { return synchronisiereBereich('wartung_protokoll'); }
 function schreibeProtokollZuSheets() { return meldeAenderung('wartung_protokoll'); }
 
+// ── NUTZUNG ↔ SHEETS (Tab "Nutzung" im Wartung-Sheet) ─────────
+// Abgehakte Folgeaufgaben (z. B. „Trockner starten“) für Nutzungszähler
+const NUTZUNG_SHEET_SPALTEN = ['ID','Datum','Titel','ZuletztGeändert'];
+registriereSyncBereich('geraet_nutzung', {
+  label: 'Geräte-Nutzung',
+  sheetId: () => getSheetId('wartung'),
+  tab: 'Nutzung',
+  tabExakt: true,
+  spalten: NUTZUNG_SHEET_SPALTEN,
+  lesen: () => LS.get('ff_geraet_nutzung', []),
+  schreiben: (items) => LS.set('ff_geraet_nutzung', items.sort((a, b) => b.am.localeCompare(a.am))),
+  zuZeile: (n) => [n.id, datumZuSheet(n.am), n.titel, new Date().toISOString()],
+  vonZeile: (z) => {
+    const [id, datum, titel] = z;
+    const am = datumVonSheet(datum);
+    if (!id || !titel || !am) return null;
+    return { id: String(id), titel: String(titel).trim(), am };
+  },
+  titel: (n) => n.titel,
+  idPraefix: 'nz_',
+});
+function ladeNutzungVonSheets()    { return synchronisiereBereich('geraet_nutzung'); }
+function schreibeNutzungZuSheets() { return meldeAenderung('geraet_nutzung'); }
+
 // ── REGELN ↔ SHEETS (Tab "Regeln" im Wartung-Sheet) ───────────
 const REGELN_SHEET_SPALTEN = ['ID','Auslöser','Typ','Inhalt','Versatz','ZuletztGeändert'];
 
@@ -9754,7 +9824,7 @@ async function syncSheets() {
   if (!isSheetsConnected()) return;
   const jobs = [];
   if (isSheetsConnected('vorrat'))  jobs.push(ladeVorratVonSheets(), ladeGegessenVonSheets());
-  if (isSheetsConnected('wartung')) jobs.push(ladeWartungVonSheets().then(ladeRegelnVonSheets).then(ladeProtokollVonSheets));
+  if (isSheetsConnected('wartung')) jobs.push(ladeWartungVonSheets().then(ladeRegelnVonSheets).then(ladeProtokollVonSheets).then(ladeNutzungVonSheets));
   await Promise.all(jobs);
   migriereLagerorte(); // einmalig, S3
 }
