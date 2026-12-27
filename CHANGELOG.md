@@ -1,5 +1,15 @@
 # Changelog FamilyFlow
 
+## 1.14.0 – Wartung: Übersicht (Dashboard)
+- Die Wartung hat zwei Reiter: „Übersicht“ (öffnet sich zuerst) und „Aufgaben“ (die bisherige Liste mit Gerätefilter).
+- Kennzahlen oben: überfällige und bald fällige Aufgaben, Anzahl Geräte, Kosten des laufenden Jahres aus den Ereignissen (nur wenn vorhanden).
+- Eine Kachel je Gerät mit Ampel (rot = überfällig bzw. Läufe erreicht, gelb = bald/heute fällig, grün = ok, grau = kein Wartungsplan), sortiert nach Dringlichkeit:
+  - „Nächste“: die dringendste Aufgabe und wann sie fällig ist.
+  - „Nutzung“: bei Lauf-Wartungen „x von y Läufen“ mit Balken, sonst gezählte Nutzungen seit der letzten Wartung und Ø pro Woche.
+  - Fußzeile: weitere Aufgaben, Anzahl Ereignisse, zuletzt gewartet.
+- Kachel antippen → Reiter „Aufgaben“, gefiltert auf das Gerät.
+- „+ Aufgabe“/„+ Ereignis“ belegen das Gerät nur noch im Reiter „Aufgaben“ mit dem Filter vor.
+
 ## 1.13.0 – Wartung: außerplanmäßige Ereignisse
 - Neuer Knopf „+ Ereignis“ in der Wartung: erfasst, was nicht im Wartungsplan steht (Teil getauscht, etwas aufgefüllt, repariert …) mit Gerät, Art (Austausch/Auffüllen/Reparatur/Reinigung/Sonstiges), Was, Datum, Menge, Kosten und Notiz. Vorschläge für Gerät und frühere Ereignisse des Geräts (übernimmt auch die Art).
 - Passt ein Ereignis zu einer geplanten Aufgabe desselben Geräts (z. B. „Regeneriersalz nachgefüllt“ ↔ „Salz auffüllen“), zeigt die Maske das an und fragt beim Speichern, ob es als erledigte Wartung zählt. Dann startet Zähler bzw. nächste Fälligkeit ab dem Datum; ein nachgetragenes älteres Datum landet nur im Verlauf. Beim Löschen eines verknüpften Ereignisses wird gefragt, ob es auch aus dem Verlauf der Aufgabe entfernt werden soll.

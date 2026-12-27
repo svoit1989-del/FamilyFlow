@@ -1657,6 +1657,45 @@ select.modal-input { background: #fff; }
   font-size: 0.85rem; font-weight: 700;
 }
 .wartung-erledigt-btn:active { background: var(--green); color: #fff; }
+/* Wartung: Reiter Übersicht | Aufgaben */
+.wartung-reiter {
+  display: flex; gap: 4px; padding: 4px; margin: 4px 0 12px;
+  background: var(--cream-dim); border-radius: 99px;
+}
+.wartung-reiter button {
+  flex: 1 1 0; padding: 8px 10px; border-radius: 99px;
+  font-size: 0.85rem; font-weight: 700; color: var(--muted); background: transparent;
+}
+.wartung-reiter button.aktiv { background: #fff; color: var(--forest); box-shadow: var(--shadow); }
+/* Wartung: Dashboard */
+.wd-kennzahlen { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.wd-kennzahl { background: #fff; border-radius: var(--radius-sm); padding: 10px 8px; text-align: center; box-shadow: var(--shadow); }
+.wd-kennzahl-wert { font-size: 1.25rem; font-weight: 800; color: var(--ink); line-height: 1.1; }
+.wd-kennzahl-label { font-size: 0.7rem; color: var(--muted); margin-top: 2px; }
+.wd-kennzahl.rot .wd-kennzahl-wert { color: var(--status-red); }
+.wd-kennzahl.gelb .wd-kennzahl-wert { color: var(--status-mid); }
+.wd-kacheln { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.wd-kachel {
+  display: block; width: 100%; text-align: left; cursor: pointer;
+  background: #fff; border-radius: var(--radius-sm); padding: 12px 14px 12px 16px;
+  box-shadow: var(--shadow); border-left: 5px solid var(--status-ok); color: var(--ink);
+}
+.wd-kachel:active { background: var(--cream); }
+.wd-kachel.rot  { border-left-color: var(--status-red); }
+.wd-kachel.gelb { border-left-color: var(--status-mid); }
+.wd-kachel.grau { border-left-color: var(--cream-dim); }
+.wd-kopf { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wd-name { font-weight: 800; font-size: 0.98rem; }
+.wd-ampel { width: 12px; height: 12px; border-radius: 50%; background: var(--status-ok); flex-shrink: 0; }
+.wd-kachel.rot .wd-ampel  { background: var(--status-red); }
+.wd-kachel.gelb .wd-ampel { background: var(--status-mid); }
+.wd-kachel.grau .wd-ampel { background: var(--cream-dim); }
+.wd-zeile { display: grid; grid-template-columns: 76px 1fr; gap: 6px; font-size: 0.8rem; margin-top: 6px; }
+.wd-label { color: var(--muted); font-weight: 600; }
+.wd-wert b { font-weight: 700; }
+.wd-unter { display: block; color: var(--muted); font-size: 0.74rem; }
+.wd-kachel .wartung-zaehler { margin: 4px 0 0; }
+.wd-weitere { font-size: 0.72rem; color: var(--muted); margin-top: 6px; }
 /* Außerplanmäßige Ereignisse */
 .wartung-kopf-btns { display: inline-flex; gap: 6px; }
 .vorschlag-btn.sekundaer { background: var(--cream); color: var(--forest); }
@@ -2053,6 +2092,11 @@ select.modal-input { background: #fff; }
           <button class="vorschlag-btn" id="wartungNeuBtn">+ Aufgabe</button>
         </span>
       </div>
+      <div class="wartung-reiter" id="wartungReiter">
+        <button type="button" data-reiter="uebersicht">Übersicht</button>
+        <button type="button" data-reiter="aufgaben">Aufgaben</button>
+      </div>
+      <div id="wartungUebersicht"></div>
       <div id="wartungFilter" class="filter-chips"></div>
       <div id="wartungListe"></div>
     </section>
@@ -6252,10 +6296,163 @@ function getWartungMitStatus() {
   });
 }
 
+// ── WARTUNG: REITER + DASHBOARD ───────────────────────────────
+// Reiter "Übersicht" (Dashboard, Start beim Öffnen der Wartung) und
+// "Aufgaben" (Liste mit Gerätefilter, Verlauf, Bearbeiten).
+let _wartungReiter = 'uebersicht';
+
+function renderWartung() {
+  const reiter = document.getElementById('wartungReiter');
+  if (!reiter) return;
+  const istUebersicht = _wartungReiter === 'uebersicht';
+  reiter.querySelectorAll('button').forEach(b => {
+    b.classList.toggle('aktiv', b.dataset.reiter === _wartungReiter);
+    b.onclick = () => { _wartungReiter = b.dataset.reiter; renderWartung(); };
+  });
+  document.getElementById('wartungUebersicht').style.display = istUebersicht ? '' : 'none';
+  document.getElementById('wartungFilter').style.display = istUebersicht ? 'none' : '';
+  document.getElementById('wartungListe').style.display = istUebersicht ? 'none' : '';
+  if (istUebersicht) renderWartungUebersicht(); else renderWartungListe();
+}
+
+// Ampel je Aufgabe: rot = überfällig bzw. Läufe erreicht, gelb = bald/heute fällig
+function wartungAmpel(w) {
+  if (w.laeufe !== undefined ? w.istFaellig : w.istUeberfaellig) return 'rot';
+  if (w.istBaldFaellig || w.istFaellig) return 'gelb';
+  return 'gruen';
+}
+const AMPEL_RANG = { rot: 0, gelb: 1, gruen: 2, grau: 3 };
+
+// Kurztext "wann fällig" (wie das Abzeichen in der Liste)
+function wartungFaelligText(w) {
+  if (w.laeufe !== undefined) {
+    const r = w.laeufeRest;
+    if (r < 0) return `fällig – ${-r} Lauf${r === -1 ? '' : 'e'} drüber`;
+    if (r === 0) return 'jetzt fällig';
+    return `in ${r} Lauf${r === 1 ? '' : 'en'}`;
+  }
+  if (!w.naechsteFaelligkeit) return 'kein Termin';
+  if (w.istUeberfaellig) return `überfällig seit ${-w.tageBis} Tag${w.tageBis === -1 ? '' : 'en'}`;
+  if (w.tageBis === 0) return 'heute fällig';
+  if (w.tageBis === 1) return 'morgen fällig';
+  const lbl = new Date(w.naechsteFaelligkeit).toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: 'numeric' });
+  return w.tageBis <= 30 ? `in ${w.tageBis} Tagen (${lbl})` : `am ${lbl}`;
+}
+
+// Je Gerät: Ampel, nächste Wartung, Nutzung seit letzter Wartung
+function wartungGeraeteUebersicht() {
+  const alle = getWartungMitStatus();
+  const prot = getProtokoll();
+  const geraete = {};
+  const holen = name => {
+    const k = normKey(name || 'Ohne Gerät');
+    if (!geraete[k]) geraete[k] = { name: name || 'Ohne Gerät', aufgaben: [], ereignisse: [] };
+    return geraete[k];
+  };
+  alle.forEach(w => holen(w.geraet).aufgaben.push(w));
+  prot.forEach(e => holen(e.geraet).ereignisse.push(e));
+
+  return Object.values(geraete).map(g => {
+    const aufgaben = g.aufgaben.map(w => ({ ...w, ampel: wartungAmpel(w) }))
+      .sort((a, b) => AMPEL_RANG[a.ampel] - AMPEL_RANG[b.ampel]
+        || (a.sortWert ?? Infinity) - (b.sortWert ?? Infinity));
+    const naechste = aufgaben.find(w => w.laeufe !== undefined || w.naechsteFaelligkeit) || aufgaben[0] || null;
+    const ampel = aufgaben.length ? aufgaben[0].ampel : 'grau';
+
+    // Nutzung: Lauf-Wartung des Geräts (die knappste) -> Läufe von Intervall,
+    // sonst gezählte Nutzungen seit der letzten Wartung irgendeiner Aufgabe.
+    const laufAufgabe = aufgaben.filter(w => w.laeufe !== undefined)
+      .sort((a, b) => a.laeufeRest - b.laeufeRest)[0] || null;
+    const letzteWartung = aufgaben.map(w => w.zuletztErledigt).filter(Boolean).sort().pop() || null;
+    const nutzungGesamt = geraeteNutzung(g.name);
+    const nutzungSeit = nutzungGesamt ? zaehleLaeufeSeit(g.name, letzteWartung) : null;
+
+    return { ...g, aufgaben, naechste, ampel, laufAufgabe, letzteWartung, nutzungGesamt, nutzungSeit };
+  }).sort((a, b) => AMPEL_RANG[a.ampel] - AMPEL_RANG[b.ampel]
+    || (a.naechste?.sortWert ?? Infinity) - (b.naechste?.sortWert ?? Infinity)
+    || a.name.localeCompare(b.name, 'de'));
+}
+
+function renderWartungUebersicht() {
+  const wrap = document.getElementById('wartungUebersicht');
+  if (!wrap) return;
+  const geraete = wartungGeraeteUebersicht();
+  if (!geraete.length) {
+    wrap.innerHTML = '<div class="empty-state">Noch keine Geräte. Über "+ Aufgabe" einen Wartungsplan anlegen – oder außerplanmäßig Getauschtes/Aufgefülltes über "+ Ereignis" erfassen.</div>';
+    return;
+  }
+  const aufgaben = geraete.flatMap(g => g.aufgaben);
+  const nRot = aufgaben.filter(w => w.ampel === 'rot').length;
+  const nGelb = aufgaben.filter(w => w.ampel === 'gelb').length;
+  const jahr = today().slice(0, 4);
+  const kostenJahr = getProtokoll().filter(e => (e.datum || '').startsWith(jahr) && e.kosten != null)
+    .reduce((s, e) => s + e.kosten, 0);
+  const kz = (wert, label, klasse = '') =>
+    `<div class="wd-kennzahl ${klasse}"><div class="wd-kennzahl-wert">${wert}</div><div class="wd-kennzahl-label">${label}</div></div>`;
+  const fmtKurz = d => new Date(d).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' });
+
+  const kachel = g => {
+    // Nächste Wartung
+    let naechsteHtml = '<span class="wd-unter">kein Wartungsplan</span>';
+    if (g.naechste) {
+      naechsteHtml = `<b>${escHtml(g.naechste.aufgabe)}</b><span class="wd-unter">${wartungFaelligText(g.naechste)}</span>`;
+    }
+    // Nutzung seit letzter Wartung
+    let nutzungHtml = '';
+    if (g.laufAufgabe) {
+      const w = g.laufAufgabe;
+      nutzungHtml = `<b>${w.laeufe} von ${w.intervall} Läufen</b>
+        <span class="wd-unter">seit ${w.zuletztErledigt ? fmtKurz(w.zuletztErledigt) : 'Beginn'} · ${escHtml(w.aufgabe)}</span>
+        <div class="wartung-zaehler"><div class="wartung-zaehler-fuell${w.ampel === 'rot' ? ' voll' : (w.ampel === 'gelb' ? ' bald' : '')}" style="width:${Math.min(100, Math.round(w.laeufe / w.intervall * 100))}%"></div></div>`;
+    } else if (g.nutzungGesamt) {
+      const pw = g.nutzungGesamt.proWoche.toLocaleString('de-DE', { maximumFractionDigits: 1 });
+      nutzungHtml = `<b>${g.nutzungSeit}× ${g.letzteWartung ? `seit ${fmtKurz(g.letzteWartung)}` : 'insgesamt'}</b>
+        <span class="wd-unter">Ø ${pw}× / Woche</span>`;
+    } else if (g.aufgaben.length) {
+      nutzungHtml = '<span class="wd-unter">keine Nutzung erfasst</span>';
+    }
+    const weitere = g.aufgaben.length - (g.naechste ? 1 : 0);
+    const nEreignisse = g.ereignisse.length;
+    const fuss = [
+      weitere > 0 ? `+ ${weitere} weitere Aufgabe${weitere === 1 ? '' : 'n'}` : '',
+      nEreignisse ? `${nEreignisse} Ereignis${nEreignisse === 1 ? '' : 'se'}` : '',
+      g.letzteWartung ? `zuletzt gewartet ${fmtKurz(g.letzteWartung)}` : '',
+    ].filter(Boolean).join(' · ');
+    return `
+      <button type="button" class="wd-kachel ${g.ampel === 'gruen' ? '' : g.ampel}" data-geraet="${escAttr(g.name)}">
+        <div class="wd-kopf"><span class="wd-name">${escHtml(g.name)}</span><span class="wd-ampel"></span></div>
+        <div class="wd-zeile"><span class="wd-label">Nächste</span><span class="wd-wert">${naechsteHtml}</span></div>
+        ${nutzungHtml ? `<div class="wd-zeile"><span class="wd-label">Nutzung</span><span class="wd-wert">${nutzungHtml}</span></div>` : ''}
+        ${fuss ? `<div class="wd-weitere">${fuss}</div>` : ''}
+      </button>`;
+  };
+
+  wrap.innerHTML = `
+    <div class="wd-kennzahlen">
+      ${kz(nRot, 'überfällig', nRot ? 'rot' : '')}
+      ${kz(nGelb, 'bald fällig', nGelb ? 'gelb' : '')}
+      ${kz(geraete.length, geraete.length === 1 ? 'Gerät' : 'Geräte')}
+      ${kostenJahr > 0 ? kz(fmtEuro(kostenJahr).replace(/,00\s?€$/, ' €'), `Kosten ${jahr}`) : ''}
+    </div>
+    <div class="wd-kacheln">${geraete.map(kachel).join('')}</div>`;
+
+  // Antippen: zur Aufgabenliste, gefiltert auf das Gerät
+  wrap.querySelectorAll('.wd-kachel').forEach(k => k.addEventListener('click', () => {
+    const name = k.dataset.geraet;
+    const listenName = [...getWartungMitStatus(), ...getProtokoll()]
+      .map(w => w.geraet || 'Ohne Gerät').find(n => normKey(n) === normKey(name)) || name;
+    _wartungFilter = listenName;
+    LS.set('ff_wartung_filter', _wartungFilter);
+    _wartungReiter = 'aufgaben';
+    renderWartung();
+    window.scrollTo({ top: 0 });
+  }));
+}
+
 // Aktiver Gerätefilter ('' = alle). Bleibt beim Wechseln der Ansicht erhalten.
 let _wartungFilter = LS.get('ff_wartung_filter', '');
 
-function renderWartung() {
+function renderWartungListe() {
   const wrap = document.getElementById('wartungListe');
   const filterWrap = document.getElementById('wartungFilter');
   if (!wrap) return;
@@ -6284,7 +6481,7 @@ function renderWartung() {
     filterWrap.querySelectorAll('.filter-chip').forEach(b => b.addEventListener('click', () => {
       _wartungFilter = b.dataset.filter;
       LS.set('ff_wartung_filter', _wartungFilter);
-      renderWartung();
+      renderWartungListe();
     }));
   }
 
@@ -6487,7 +6684,7 @@ function openEreignisModal(id) {
   const art = document.getElementById('emArt');
   art.innerHTML = EREIGNIS_ARTEN.map(a => `<option value="${a.id}">${a.label}</option>`).join('');
   art.value = e?.art || 'austausch';
-  document.getElementById('emGeraet').value = e?.geraet ?? (_wartungFilter && _wartungFilter !== 'Ohne Gerät' ? _wartungFilter : '');
+  document.getElementById('emGeraet').value = e?.geraet ?? (_wartungReiter === 'aufgaben' && _wartungFilter && _wartungFilter !== 'Ohne Gerät' ? _wartungFilter : '');
   document.getElementById('emWas').value    = e?.was ?? '';
   document.getElementById('emDatum').value  = e?.datum || today();
   document.getElementById('emMenge').value  = e?.menge ?? '';
@@ -6665,7 +6862,7 @@ function openWartungModal(id) {
   const w = id ? LS.get('ff_wartung', []).find(x => x.id === id) : null;
   document.getElementById('wartungModalTitel').textContent = w ? 'Wartungsaufgabe bearbeiten' : 'Wartungsaufgabe anlegen';
   // Neue Aufgabe bei aktivem Gerätefilter: Gerät schon vorbelegen
-  document.getElementById('wmGeraet').value    = w?.geraet ?? (_wartungFilter && _wartungFilter !== 'Ohne Gerät' ? _wartungFilter : '');
+  document.getElementById('wmGeraet').value    = w?.geraet ?? (_wartungReiter === 'aufgaben' && _wartungFilter && _wartungFilter !== 'Ohne Gerät' ? _wartungFilter : '');
   document.getElementById('wmAufgabe').value   = w?.aufgabe ?? '';
   document.getElementById('wmIntervall').value = w?.intervall ?? '';
   document.getElementById('wmEinheit').value   = w?.einheit === 'laeufe' ? 'laeufe' : 'tage';
@@ -7924,7 +8121,7 @@ function switchView(view) {
   if (view === 'einkauf')  renderEinkauf();
   if (view === 'familie')  renderFamilie();
   if (view === 'vorrat')   renderVorrat();
-  if (view === 'wartung')  renderWartung();
+  if (view === 'wartung')  { _wartungReiter = 'uebersicht'; renderWartung(); }
   if (view === 'home')     renderHome();
   if (view === 'stammdaten') renderStammdatenAnsicht();
 
@@ -8660,7 +8857,7 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
 
 // ── FF-CORE: Anbindung von FamilyFlow ─────────────────────────
 ffApp.name = 'FamilyFlow';
-ffApp.version = '1.13.0';
+ffApp.version = '1.14.0';
 ffHooks.googleVerbunden = () => onGoogleConnected();
 ffHooks.statusGeaendert = () => { if (document.getElementById('sheetsStatus')) renderConnections(); };
 ffHooks.offeneNachreichen = () => { if (LS.get('ff_gegessen_offen', []).length) sendeGegessenWarteschlange(); };
