@@ -1176,6 +1176,15 @@ button { cursor: pointer; border: none; background: none; font: inherit; }
 .sd-klickbar { cursor: pointer; }
 .sd-text { font-size: 0.82rem; line-height: 1.45; color: var(--ink); margin: 2px 0 12px; }
 .sd-hinweis { color: var(--muted); margin-top: 12px; }
+.es-inhalt { display: flex; flex-direction: column; gap: 14px; }
+.es-pruef { padding: 10px 0; border-bottom: 1px solid var(--cream-dim); }
+.es-pruef:last-of-type { border-bottom: none; }
+.es-pruef-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.es-zutaten { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.es-zutaten .gericht-detail-zutat { gap: 10px; }
+.es-zutaten .gericht-detail-zutat-menge { flex-shrink: 0; }
+.es-text { font-size: 0.88rem; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; margin-bottom: 14px; }
+.es-details summary { cursor: pointer; font-size: 0.85rem; font-weight: 700; color: var(--green); padding: 6px 0; }
 a.sd-link { display: inline-flex; align-items: center; text-decoration: none; }
 .connect-btn {
   background: var(--forest);
@@ -1979,6 +1988,12 @@ select.modal-input { background: #fff; }
         <div id="stammdatenInhalt"></div>
       </div>
 
+      <!-- ESSEN: Rezepte & Artikel -->
+      <div class="card" id="essenKarte">
+        <div class="card-label">📖 Essen: Rezepte &amp; Artikel</div>
+        <div id="essenKarteInhalt"></div>
+      </div>
+
       <!-- SHEETS SETUP MODAL -->
       <div class="modal-overlay" id="sheetsModal">
         <div class="modal-box">
@@ -2035,7 +2050,7 @@ select.modal-input { background: #fff; }
 
       <div class="card" id="backupCard">
         <div class="card-label">💾 Datensicherung</div>
-        <p class="reset-hint">Sichert alle Daten dieses Geräts (Vorrat, Wartung, Regeln, Einkauf, Essensplan, Einstellungen) als Datei. Zugangsdaten (Trello-Token, Google-Anmeldung) werden aus Sicherheitsgründen nicht gesichert.</p>
+        <p class="reset-hint">Sichert alle Daten dieses Geräts (Vorrat, Wartung, Regeln, Einkauf, Essensplan, Rezepte, Einstellungen) als Datei. Zugangsdaten (Trello-Token, Google-Anmeldung) werden aus Sicherheitsgründen nicht gesichert.</p>
         <div class="backup-status" id="backupStatus"></div>
         <div class="backup-aktionen">
           <button type="button" class="connect-btn" id="backupExportBtn">⬇ Backup herunterladen</button>
@@ -2134,6 +2149,38 @@ select.modal-input { background: #fff; }
         <div class="modal-actions">
           <button class="modal-btn secondary" id="sdModalAbbrechen">Abbrechen</button>
           <button class="modal-btn primary" id="sdModalSpeichern">Speichern</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW: REZEPTE & PRÜFLISTE (erreichbar über Familie → Essen) -->
+    <section class="view" id="view-essenstamm">
+      <button type="button" class="sd-zurueck" id="esZurueckBtn">‹ Zurück</button>
+      <div class="view-header">Rezepte</div>
+      <div id="esReiter" class="filter-chips"></div>
+      <input class="modal-input" id="esSuche" type="search" placeholder="Suchen…" autocomplete="off" style="margin:0;">
+      <div id="esInhalt" class="es-inhalt"></div>
+    </section>
+
+    <div class="modal-overlay" id="esImportModal">
+      <div class="modal-box">
+        <div class="modal-title">Rezepte aus Trello</div>
+        <p class="modal-hint">Trello wird nur gelesen und bleibt unverändert.</p>
+        <div id="esImportInhalt"></div>
+        <div class="modal-actions" style="margin-top:16px;">
+          <button class="modal-btn secondary" id="esImportAbbrechen">Schließen</button>
+          <button class="modal-btn primary" id="esImportSpeichern">Importieren</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-overlay" id="esRezeptModal">
+      <div class="modal-box">
+        <div class="modal-title" id="esRezeptTitel"></div>
+        <div id="esRezeptInhalt"></div>
+        <div class="modal-actions" style="margin-top:16px;">
+          <button class="modal-btn secondary" id="esRezeptAbbrechen">Schließen</button>
+          <button class="modal-btn primary" id="esRezeptSpeichern">Speichern</button>
         </div>
       </div>
     </div>
@@ -7251,11 +7298,17 @@ function sammleBackupDaten() {
   return { daten, roh };
 }
 
+// Bereiche, die ein Backup im Sheet ersetzen darf. "Essen" nur, wenn das
+// Backup diese Daten enthält -- ein älteres Backup würde das Sheet sonst leeren.
+function backupSheetBereiche(daten) {
+  return ['vorrat', 'wartung', 'regeln', ...ES_BEREICHE.filter(b => Array.isArray(daten[esKey(b.slice(3))]))];
+}
+
 function backupUebersicht(daten) {
   const anzahl = k => Array.isArray(daten[k]) ? daten[k].length : 0;
   const teile = [
     ['Vorrat', anzahl('ff_vorrat')], ['Wartung', anzahl('ff_wartung')], ['Wartungs-Ereignisse', anzahl('ff_wartung_protokoll')], ['Regeln', anzahl('ff_regeln')],
-    ['Einkauf', anzahl('ff_einkauf')], ['Aufgaben', anzahl('ff_aufgaben')], ['Gerichte', anzahl('ff_gerichtPool')],
+    ['Einkauf', anzahl('ff_einkauf')], ['Aufgaben', anzahl('ff_aufgaben')], ['Gerichte', anzahl('ff_gerichtPool')], ['Rezepte', anzahl('ff_es_rezepte')],
   ].filter(([, n]) => n > 0).map(([t, n]) => `${n} ${t}`);
   return teile.join(', ') || 'keine Listen';
 }
@@ -7304,7 +7357,7 @@ async function importiereBackup(datei) {
   if (!confirm(`Backup vom ${datum} einspielen?\n\nInhalt: ${backupUebersicht(backup.daten)}\n\nDie aktuellen Daten dieses Geräts werden ersetzt. Der jetzige Stand wird vorher automatisch gesichert und kann rückgängig gemacht werden.`)) return;
 
   const insSheet = (getSheetId('vorrat') || getSheetId('wartung')) &&
-    confirm('Wiederhergestellte Daten auch in Google Sheets übertragen?\n\nOK = Vorrat, Wartung und Regeln im Sheet durch das Backup ersetzen.\nAbbrechen = nur auf diesem Gerät wiederherstellen (beim nächsten Laden gewinnt dann der Stand im Sheet).');
+    confirm('Wiederhergestellte Daten auch in Google Sheets übertragen?\n\nOK = Vorrat, Wartung, Regeln und Essen im Sheet durch das Backup ersetzen.\nAbbrechen = nur auf diesem Gerät wiederherstellen (beim nächsten Laden gewinnt dann der Stand im Sheet).');
 
   // 1) Aktuellen Stand sichern (für "Rückgängig")
   const vorher = sammleBackupDaten();
@@ -7322,7 +7375,7 @@ async function importiereBackup(datei) {
   //    Start hochgeladen (bzw. per ↻, falls die Google-Anmeldung abgelaufen ist)
   if (insSheet) {
     const offen = {};
-    ['vorrat', 'wartung', 'regeln'].forEach(b => { offen[b] = Date.now() + Math.random(); });
+    backupSheetBereiche(backup.daten).forEach(b => { offen[b] = Date.now() + Math.random(); });
     localStorage.setItem('ff_sync_offen', JSON.stringify(offen));
   } else {
     localStorage.removeItem('ff_sync_offen');
@@ -7355,13 +7408,13 @@ function macheImportRueckgaengig() {
   const datum = new Date(sicherung.erstellt).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
   if (!confirm(`Zum Stand vor dem Import (${datum}) zurückkehren?`)) return;
   const insSheet = (getSheetId('vorrat') || getSheetId('wartung')) &&
-    confirm('Auch Google Sheets auf diesen Stand zurücksetzen?\n\nOK = Vorrat, Wartung und Regeln im Sheet ersetzen.\nAbbrechen = nur dieses Gerät (beim nächsten Laden gewinnt dann der Stand im Sheet).');
+    confirm('Auch Google Sheets auf diesen Stand zurücksetzen?\n\nOK = Vorrat, Wartung, Regeln und Essen im Sheet ersetzen.\nAbbrechen = nur dieses Gerät (beim nächsten Laden gewinnt dann der Stand im Sheet).');
   stelleBackupDatenWieder(sicherung.daten, sicherung.roh || {});
   vergesseSyncStand();
   localStorage.removeItem('ff_backup_vor_import');
   if (insSheet) {
     const offen = {};
-    ['vorrat', 'wartung', 'regeln'].forEach(b => { offen[b] = Date.now() + Math.random(); });
+    backupSheetBereiche(sicherung.daten).forEach(b => { offen[b] = Date.now() + Math.random(); });
     localStorage.setItem('ff_sync_offen', JSON.stringify(offen));
   } else {
     localStorage.removeItem('ff_sync_offen');
@@ -7463,6 +7516,7 @@ function renderFamilie() {
   renderConnections();
   renderSyncPanel();
   renderStammdatenKarte();
+  renderEssenKarte();
   renderBackupStatus();
   renderLagerortPaare();
 
@@ -8157,7 +8211,7 @@ function switchView(view) {
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   document.getElementById('view-' + view).classList.add('active');
-  const navZiel = view === 'stammdaten' ? 'familie' : view; // Stammdaten gehören zu Familie
+  const navZiel = ['stammdaten', 'essenstamm'].includes(view) ? 'familie' : view; // Unteransichten von Familie
   document.querySelector(`.nav-btn[data-view="${navZiel}"]`)?.classList.add('active');
   state.activeView = view;
 
@@ -8169,6 +8223,7 @@ function switchView(view) {
   if (view === 'wartung')  { _wartungReiter = 'uebersicht'; renderWartung(); }
   if (view === 'home')     renderHome();
   if (view === 'stammdaten') renderStammdatenAnsicht();
+  if (view === 'essenstamm') renderEssenStamm();
 
   window.scrollTo(0, 0);
 }
@@ -8186,6 +8241,7 @@ function refreshAllViews() {
     case 'vorrat':   renderVorrat(); break;
     case 'wartung':  renderWartung(); break;
     case 'stammdaten': renderStammdatenAnsicht(); break;
+    case 'essenstamm': renderEssenStamm(); break;
   }
 }
 
@@ -8216,6 +8272,7 @@ function init() {
   migriereRegelWaeschestaender();
   migriereRegelWaescheKette();
   setupStammdatenAnsicht();
+  setupEssenStamm();
   setupAufgabePerson();
   pruefeEinrichtungslink();
   setupLagerortPaare();
@@ -8903,7 +8960,7 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
 
 // ── FF-CORE: Anbindung von FamilyFlow ─────────────────────────
 ffApp.name = 'FamilyFlow';
-ffApp.version = '1.14.1';
+ffApp.version = '1.15.0';
 ffHooks.googleVerbunden = () => onGoogleConnected();
 ffHooks.statusGeaendert = () => { if (document.getElementById('sheetsStatus')) renderConnections(); };
 ffHooks.offeneNachreichen = () => { if (LS.get('ff_gegessen_offen', []).length) sendeGegessenWarteschlange(); };
@@ -8916,7 +8973,12 @@ ffHooks.zusatzSyncZeilen = () => {
 };
 ffHooks.allesSynchronisieren = () => syncSheets();
 ffHooks.nachSyncAnzeigen = () => { aktualisiereEinkaufslisteGegenVorrat(); refreshAllViews(); renderFamilie(); };
-ffHooks.nachStammdatenAbgleich = (tab) => { if (tab === 'konfiguration') uebernehmeKonfiguration(); };
+ffHooks.nachStammdatenAbgleich = (tab) => {
+  if (tab !== 'konfiguration') return;
+  uebernehmeKonfiguration();
+  // Essen-Sheet kam gerade erst über die Stammdaten an → gleich abgleichen
+  if (essenSheetId() && !getSyncStatus().es_rezepte?.ok) synchronisiereEssen();
+};
 
 /* ===== SEKTION: Stammdaten (FamilyFlow) ===== */
 const SD_SHEET_TITEL = 'FamilyManager – Stammdaten';
@@ -9821,13 +9883,663 @@ function schreibeRegelnZuSheets() { return meldeAenderung('regeln'); }
 // Änderungen nach. Wartung vor Regeln (legt ggf. den Tab "Regeln" an).
 async function syncSheets() {
   if (sdSheetId() && isGoogleConnected()) await synchronisiereStammdaten();
-  if (!isSheetsConnected()) return;
   const jobs = [];
+  if (essenSheetId() && isGoogleConnected()) jobs.push(synchronisiereEssen());
+  if (!isSheetsConnected()) { await Promise.all(jobs); return; }
   if (isSheetsConnected('vorrat'))  jobs.push(ladeVorratVonSheets(), ladeGegessenVonSheets());
   if (isSheetsConnected('wartung')) jobs.push(ladeWartungVonSheets().then(ladeRegelnVonSheets).then(ladeProtokollVonSheets).then(ladeNutzungVonSheets));
   await Promise.all(jobs);
   migriereLagerorte(); // einmalig, S3
 }
+
+/* ===== SEKTION: Essen – Rezepte & Artikel (Phase E1) ===== */
+// Eigenes Google Sheet "Essen" mit vier Tabs. Die Sheet-ID steht in den
+// Stammdaten (Konfiguration → EssenSheetID) und gilt damit auf allen Geräten.
+// Lokal liegt jeder Tab unter ff_es_<tab> als Liste von Objekten, deren
+// Schlüssel die Spaltennamen sind (wie bei den Stammdaten).
+// E1 liest Trello nur. Wochenplan, Vorschläge und Einkauf laufen bis zur
+// Umstellung (E4/E5) unverändert über syncTrello().
+const ES_SHEET_TITEL = 'FamilyManager – Essen';
+const ES_TABS = {
+  artikel:    { tab: 'Artikel',    praefix: 'ar_', spalten: ['ID', 'Name', 'Synonyme', 'Basiseinheit', 'GrammProEL', 'GrammProTL', 'GrammProStück', 'Packungsgröße', 'HaltbarkeitTage', 'Kategorie', 'Aktiv', 'ZuletztGeändert'] },
+  rezepte:    { tab: 'Rezepte',    praefix: 'rz_', spalten: ['ID', 'Titel', 'Basisportionen', 'Mahlzeit', 'Tags', 'Werkzeug', 'DauerMin', 'Zubereitung', 'Quelle', 'BildLink', 'TrelloID', 'Aktiv', 'ZuletztGeändert'] },
+  zutaten:    { tab: 'Zutaten',    praefix: 'zt_', spalten: ['ID', 'RezeptID', 'ArtikelID', 'Menge', 'Einheit', 'Hinweis', 'Sortierung', 'ZuletztGeändert'] },
+  wochenplan: { tab: 'Wochenplan', praefix: 'wo_', spalten: ['ID', 'Datum', 'Mahlzeit', 'RezeptID', 'Freitext', 'Portionen', 'Status', 'ZuletztGeändert'] },
+};
+const ES_BEREICHE = Object.keys(ES_TABS).map(n => 'es_' + n);
+const ES_STANDARD_PORTIONEN = 5;
+const ES_TRELLO_LISTE = 'Hauptgerichte';
+
+function essenSheetId() { return sdSheetId() ? sdKonfig('EssenSheetID') : null; }
+const esKey = (name) => 'ff_es_' + name;
+function esListe(name) { return LS.get(esKey(name), []); }
+function esAktive(name) { return esListe(name).filter(sdIstAktiv); }
+function esSpeichere(name, liste) {
+  LS.set(esKey(name), liste);
+  return meldeAenderung('es_' + name);
+}
+
+Object.entries(ES_TABS).forEach(([name, t]) => {
+  registriereSyncBereich('es_' + name, {
+    label: 'Essen: ' + t.tab,
+    gruppe: 'Essen',
+    sheetId: essenSheetId,
+    tab: t.tab,
+    tabExakt: true,
+    spalten: t.spalten,
+    idPraefix: t.praefix,
+    lesen: () => esListe(name),
+    schreiben: (items) => LS.set(esKey(name), items),
+    zuZeile: (o) => t.spalten.map(sp => (sp === 'ZuletztGeändert' ? '' : (o[sp] ?? ''))),
+    vonZeile: (z) => {
+      const o = {};
+      t.spalten.forEach((sp, i) => { o[sp] = z[i] ?? ''; });
+      return normZelle(o.ID) ? o : null;
+    },
+    titel: (o) => normZelle(o.Titel || o.Name || o.ID),
+  });
+});
+
+// Läuft schon ein Abgleich, hängt die Sync-Schicht je Tab einen Nachlauf an
+function synchronisiereEssen() {
+  if (!essenSheetId()) return Promise.resolve(false);
+  return Promise.all(ES_BEREICHE.map(b => synchronisiereBereich(b)))
+    .then(r => r.every(Boolean))
+    .finally(esAnsichtenAuffrischen);
+}
+function esAnsichtenAuffrischen() {
+  renderEssenKarte();
+  if (state.activeView === 'essenstamm') renderEssenStamm();
+}
+
+// ── SHEET ANLEGEN / VERBINDEN ─────────────────────────────────
+// Lokalen Essen-Stand + Abgleichstand vergessen (bei Wechsel des Sheets)
+function esZuruecksetzen() {
+  ES_BEREICHE.forEach(b => {
+    ['basis', 'q', 'sheet'].forEach(art => localStorage.removeItem(syncKey(art, b)));
+    localStorage.removeItem(esKey(b.slice(3)));
+    setzeOffenFlag(b, false);
+    merkeSheetsFehler(b, null);
+  });
+  localStorage.removeItem('ff_es_pruefzeilen');
+}
+
+let _esAnlegenLaeuft = false;
+async function legeEssenSheetAn() {
+  if (_esAnlegenLaeuft) return;
+  if (!(await stelleGoogleTokenSicher())) { showToast('Bitte zuerst bei Google auf "Verbinden" tippen.'); return; }
+  _esAnlegenLaeuft = true;
+  try {
+    // Erst nachsehen, ob ein anderes Gerät inzwischen ein Sheet angelegt hat
+    if (!(await synchronisiereBereich('sd_konfiguration'))) throw new Error('Stammdaten konnten nicht geprüft werden. Bitte später erneut versuchen.');
+    if (essenSheetId()) {
+      await synchronisiereEssen();
+      showToast('Ein Essen-Sheet ist bereits verbunden ✓');
+      return;
+    }
+    showToast('Lege Essen-Sheet an…');
+    const res = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${googleAccessToken.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        properties: { title: ES_SHEET_TITEL, locale: 'de_DE' },
+        sheets: Object.values(ES_TABS).map(t => ({ properties: { title: t.tab, gridProperties: { frozenRowCount: 1 } } })),
+      }),
+    });
+    await pruefeSheetsAntwort(res);
+    const neu = await res.json();
+    esZuruecksetzen();
+    sdSetzeKonfig({ EssenSheetID: neu.spreadsheetId });
+    ffLog('info', 'es_rezepte', 'Neues Essen-Sheet angelegt.');
+    const ok = await synchronisiereEssen();
+    showToast(ok ? 'Essen-Sheet angelegt ✓' : 'Angelegt, aber nicht alles übertragen – siehe Fehlerlog.', 5000);
+  } catch (err) {
+    ffLog('fehler', 'es_rezepte', `Essen-Sheet anlegen: ${err.message}`);
+    showToast(`Anlegen fehlgeschlagen: ${err.message}`, 8000);
+  } finally {
+    _esAnlegenLaeuft = false;
+    esAnsichtenAuffrischen();
+  }
+}
+
+async function verbindeEssenSheet(id) {
+  if (!id) return;
+  if (!(await stelleGoogleTokenSicher())) { showToast('Bitte zuerst bei Google auf "Verbinden" tippen.'); return; }
+  try {
+    // Prüfen, ob es wirklich ein Essen-Sheet ist -- sonst würden fehlende
+    // Tabs in einem fremden Sheet angelegt.
+    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}?fields=sheets.properties.title`, {
+      headers: { Authorization: `Bearer ${googleAccessToken.token}` },
+    });
+    await pruefeSheetsAntwort(res);
+    const titel = ((await res.json()).sheets || []).map(x => x.properties.title);
+    if (!titel.includes(ES_TABS.rezepte.tab) || !titel.includes(ES_TABS.artikel.tab)) {
+      throw new Error('Das ist kein Essen-Sheet (Tabs "Rezepte" und "Artikel" fehlen).');
+    }
+    esZuruecksetzen();
+    sdSetzeKonfig({ EssenSheetID: id });
+    ffLog('info', 'es_rezepte', 'Vorhandenes Essen-Sheet verbunden.');
+    const ok = await synchronisiereEssen();
+    showToast(ok ? 'Essen-Sheet verbunden ✓' : 'Verbunden, aber Fehler beim Abgleich – siehe Fehlerlog.', 5000);
+  } catch (err) {
+    ffLog('fehler', 'es_rezepte', `Essen-Sheet verbinden: ${err.message}`);
+    showToast(`Verbinden fehlgeschlagen: ${err.message}`, 8000);
+  }
+  esAnsichtenAuffrischen();
+}
+
+// ── KARTENTEXT ZERLEGEN ───────────────────────────────────────
+// Eigene Zerlegung für den Import; parseZutat() bleibt für den laufenden
+// Trello-Sync unverändert.
+const ES_EINHEIT_TEXT = { g: 'g', kg: 'kg', ml: 'ml', l: 'l', tl: 'TL', el: 'EL', st: 'Stück', pck: 'Packung', prise: 'Prise', bund: 'Bund', scheib: 'Scheibe', scheibe: 'Scheibe', portion: 'Portion' };
+const ES_EINHEIT_EXTRA = {
+  gramm: 'g', gr: 'g', kilo: 'kg', kilogramm: 'kg', liter: 'l', milliliter: 'ml',
+  esslöffel: 'EL', essl: 'EL', teelöffel: 'TL', teel: 'TL',
+  dose: 'Dose', dosen: 'Dose', becher: 'Becher', glas: 'Glas', gläser: 'Glas', zehe: 'Zehe', zehen: 'Zehe',
+  beutel: 'Beutel', tüte: 'Beutel', tüten: 'Beutel', würfel: 'Würfel', stange: 'Stange', stangen: 'Stange',
+  msp: 'Msp', messerspitze: 'Msp', handvoll: 'Handvoll', tasse: 'Tasse', tassen: 'Tasse', tube: 'Tube',
+  kugel: 'Kugel', kugeln: 'Kugel', pkg: 'Packung', päck: 'Packung', rolle: 'Rolle', rollen: 'Rolle', cl: 'cl', dl: 'dl',
+};
+function esEinheit(wort) {
+  const w = String(wort || '').toLowerCase().replace('.', '');
+  const bekannt = normalisiereEinheit(w);
+  return (bekannt && ES_EINHEIT_TEXT[bekannt]) || (Object.hasOwn(ES_EINHEIT_EXTRA, w) ? ES_EINHEIT_EXTRA[w] : null);
+}
+function esZahl(text) {
+  const t = String(text).trim();
+  if (/^\d{1,3}(\.\d{3})+$/.test(t)) return parseFloat(t.replace(/\./g, '')); // 1.000 g
+  return parseFloat(t.replace(',', '.'));
+}
+const ES_BRUECHE = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 0.333, '⅔': 0.667, '⅛': 0.125 };
+const ES_ZUSTAND = /^(ge|klein|fein|grob|frisch|in\s|nach\s|zum\s|zur\s|optional|evtl|ohne|mit\s|abgetropft|zerkleinert|entkernt|halbiert|aufgetaut|püriert|passiert)/i;
+
+// "- 1000 g Hackfleisch" → { name, menge, einheit, hinweis }
+function esParseZutat(zeile) {
+  let t = zeile.replace(/^\s*[-*•–]\s*/, '').replace(/^(?:ca\.?|circa|etwa)\s+(?=[\d½¼¾⅓⅔⅛])/i, '').trim();
+  const hinweise = [];
+  t = t.replace(/(\d+)?\s*([½¼¾⅓⅔⅛])/g, (_, g, b) => String(runde3((g ? +g : 0) + ES_BRUECHE[b])) + ' ')
+    .replace(/^(?:(\d+)\s+)?(\d+)\/(\d+)(?=\s*[a-zäöü])/i, (m, g, z, n) => (+n ? String(runde3((g ? +g : 0) + z / n)) : m)).trim();
+  // Spanne "2-3 Zwiebeln": größerer Wert, Spanne als Hinweis
+  t = t.replace(/^(\d+(?:[.,]\d+)?)\s*(?:-|–|bis)\s*(\d+(?:[.,]\d+)?)(?=\s*[a-zäöü])/i, (_, a, b) => { hinweise.push(`${a}–${b}`); return b; });
+  // Klammern sind Hinweise
+  t = t.replace(/\(([^()]*)\)/g, (_, k) => { if (k.trim()) hinweise.push(k.trim()); return ' '; }).replace(/\s+/g, ' ').trim();
+
+  const ZAHL = '(\\d+(?:[.,]\\d+)*)';
+  let menge = null, einheit = '', name = t, m;
+  if ((m = t.match(new RegExp(`^(\\d+)\\s*[x×]\\s*${ZAHL}\\s*([a-zäöü]+)\\.?\\s+(.+)$`, 'i'))) && esEinheit(m[3])) {
+    menge = runde3(+m[1] * esZahl(m[2])); einheit = esEinheit(m[3]); name = m[4];
+  } else if ((m = t.match(new RegExp(`^${ZAHL}\\s*([a-zäöü]+)\\.?\\s+(.+)$`, 'i'))) && esEinheit(m[2])) {
+    menge = esZahl(m[1]); einheit = esEinheit(m[2]); name = m[3];
+  } else if ((m = t.match(new RegExp(`^${ZAHL}\\s*x?\\s+(.+)$`, 'i')))) {
+    menge = esZahl(m[1]); einheit = 'Stück'; name = m[2];
+  } else if ((m = t.match(new RegExp(`^(.+?)[\\s:]+${ZAHL}\\s*([a-zäöü]+)\\.?$`, 'i'))) && esEinheit(m[3])) {
+    name = m[1]; menge = esZahl(m[2]); einheit = esEinheit(m[3]); // "Mehl: 200 g"
+  } else if ((m = t.match(/^(prise|bund|handvoll|dose|becher|packung)\s+(.+)$/i))) {
+    menge = 1; einheit = esEinheit(m[1]); name = m[2];
+  } else if ((m = t.match(/^(etwas|eine?\s+prise)\s+(.+)$/i))) {
+    if (/prise/i.test(m[1])) { menge = 1; einheit = 'Prise'; } else hinweise.push('etwas');
+    name = m[2];
+  }
+  // "Zwiebeln, gewürfelt" → Hinweis
+  const komma = name.indexOf(',');
+  if (komma > 0 && (menge !== null || ES_ZUSTAND.test(name.slice(komma + 1).trim()))) {
+    hinweise.push(name.slice(komma + 1).trim());
+    name = name.slice(0, komma);
+  }
+  if (/\s+nach (geschmack|belieben)$/i.test(name)) { name = name.replace(/\s+nach (geschmack|belieben)$/i, ''); hinweise.push('nach Geschmack'); }
+  const zweck = name.match(/^(.+?)\s+((?:zum|zur)\s+\S+)$/i); // "Öl zum Braten"
+  if (zweck) { name = zweck[1]; hinweise.push(zweck[2]); }
+  name = name.replace(/[\s,;:.]+$/, '').trim();
+  if (esEinheit(name) && einheit === 'Stück') name = ''; // "250 g" ohne Artikel
+  return { name, menge: Number.isFinite(menge) ? menge : null, einheit: menge === null ? '' : einheit, hinweis: hinweise.filter(Boolean).join(', ') };
+}
+
+// "Salz, Pfeffer" / "Salz und Pfeffer" ohne Menge → mehrere Zutaten
+function esZutatenAusZeile(zeile) {
+  const z = esParseZutat(zeile);
+  if (z.menge === null) {
+    const teile = z.name.split(/\s*,\s*|\s+und\s+/i).filter(Boolean);
+    if (teile.length > 1 && teile.every(t => t.split(/\s+/).length <= 2 && /^[A-ZÄÖÜ]/.test(t))) {
+      return teile.map(name => ({ ...z, name }));
+    }
+  }
+  return z.name ? [z] : [];
+}
+
+const ES_KEINE_MENGE = /^\d+(?:[.,]\d+)?\s*(?:(?:-|–|bis)\s*\d+\s*)?(?:min|minuten?|std|stunden?|sek|sekunden?|grad|°|uhr|personen|portionen|tage?|x\s+wenden)(?![a-zäöü])/i;
+
+// Zerlegt eine Kartenbeschreibung. unsicher = Zeilen für die Prüfliste.
+function esZerlegeKarte(desc) {
+  const erg = { zutaten: [], zubereitung: [], quelle: [], werkzeug: '', dauer: '', unsicher: [] };
+  let abschnitt = '', gruppe = '';
+  String(desc || '').replace(/\r/g, '').split('\n').forEach(rohZeile => {
+    const zeile = rohZeile.replace(/\\([\\`*_{}[\]()#+\-.!>~|])/g, '$1').replace(/\*\*|__|`/g, '').replace(/^\s*#+\s*/, '').replace(/^([-*•–]\s*)?\[[ x]\]\s*/i, '- ').trim();
+    if (!zeile || /^[-–_*=\s]+$/.test(zeile)) return;
+    if (isUrlLine(zeile)) { erg.quelle.push(zeile); return; }
+    const wz = matchWerkzeugZeile(zeile);
+    if (wz) { erg.werkzeug = wz; return; }
+
+    // Überschriften
+    const kopf = zeile.replace(/:$/, '').trim().toLowerCase();
+    if (/^zutaten(\s|$)/.test(kopf) && kopf.split(/\s+/).length <= 5) { abschnitt = 'zutaten'; gruppe = ''; return; }
+    if (/^(zubereitung|anleitung|so geht'?s|vorgehen|arbeitsschritte)$/.test(kopf)) { abschnitt = 'zubereitung'; return; }
+    const dauer = zeile.match(/^(?:dauer|zeit|gesamtzeit|kochzeit|arbeitszeit)\s*:?\s*(?:ca\.?\s*)?(\d+)\s*min/i);
+    if (dauer) { if (!erg.dauer) erg.dauer = +dauer[1]; else erg.zubereitung.push(zeile); return; }
+    if (abschnitt !== 'zubereitung' && /:$/.test(zeile) && zeile.split(/\s+/).length <= 5) { gruppe = zeile.replace(/:$/, '').trim(); return; }
+
+    const punkt = /^[-*•–]\s*/.test(zeile);
+    const inhalt = zeile.replace(/^[-*•–]\s*/, '');
+    const woerter = inhalt.split(/\s+/).length;
+    const satz = /[.!?]$/.test(inhalt) && woerter > 3;
+    const alsZutat = (unsicher) => {
+      const neu = esZutatenAusZeile(zeile);
+      if (!neu.length) { alsSchritt(true); return; }
+      const von = erg.zutaten.length;
+      neu.forEach(z => erg.zutaten.push({ ...z, hinweis: [z.hinweis, gruppe].filter(Boolean).join(', ') }));
+      if (unsicher) erg.unsicher.push({ zeile, als: 'zutat', indizes: neu.map((_, i) => von + i) });
+    };
+    const alsSchritt = (unsicher) => {
+      erg.zubereitung.push(zeile);
+      if (unsicher) erg.unsicher.push({ zeile, als: 'zubereitung' });
+    };
+
+    if (abschnitt === 'zubereitung') return alsSchritt(false);
+    if (/^\d+[.)]\s+\D/.test(zeile) || ES_KEINE_MENGE.test(inhalt)
+      || /^(?:für\s+)?(?:portionen|personen)?\s*:?\s*\d+(?:\s*(?:-|–|bis)\s*\d+)?\s*(?:portionen|personen)?$/i.test(inhalt)) return alsSchritt(false); // "1. Zwiebeln schneiden", "20 Minuten backen"
+    const z = esParseZutat(zeile);
+    if (z.menge !== null) return (woerter > 8 || satz) ? alsSchritt(true) : alsZutat(false);
+    if (abschnitt === 'zutaten') return alsZutat(woerter > 6 || satz);
+    if (punkt) return (woerter > 5 || satz) ? alsSchritt(true) : alsZutat(false);
+    if (satz || woerter > 5) return alsSchritt(false);
+    return woerter <= 3 ? alsZutat(true) : alsSchritt(true); // ohne Strich und Menge: unklar
+  });
+  return erg;
+}
+
+// ── ARTIKEL FINDEN / ANLEGEN ──────────────────────────────────
+const esSynonyme = (a) => normZelle(a.Synonyme).split(',').map(s => s.trim()).filter(Boolean);
+function esArtikelId(name) {
+  const slug = suchKey(name).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  // Gleicher Name → gleiche ID, damit zwei Geräte keine Dubletten erzeugen
+  return 'ar_' + (slug || [...String(name)].map(c => c.codePointAt(0).toString(36)).join('-'));
+}
+function esFindeArtikel(liste, name) {
+  const key = normKey(name);
+  return liste.find(a => normKey(normZelle(a.Name)) === key)
+    || liste.find(a => esSynonyme(a).some(s => normKey(s) === key))
+    || liste.find(a => a.ID === esArtikelId(name)) || null;
+}
+function esKategorie(name) {
+  const t = name.toLowerCase(), woerter = t.split(/[^a-zäöüß]+/);
+  for (const [kat, liste] of Object.entries(KAT_KEYWORDS)) {
+    // sehr kurze Stichworte ("ei", "öl") nur als ganzes Wort, sonst träfe "ei" auch "Reis"
+    if (liste.some(w => (w.length <= 2 ? woerter.includes(w) : t.includes(w)))) return kat;
+  }
+  return 'Sonstiges';
+}
+// Bekannte Vorratsnamen: aktueller Vorrat + früher erfasste Artikel
+function esVorratNamen() {
+  const namen = new Map();
+  [...LS.get('ff_vorrat', []).filter(v => !istBrotEintrag(v)), ...Object.values(LS.get('ff_vorrat_katalog', {}))]
+    .forEach(v => { if (v?.title && !namen.has(normKey(v.title))) namen.set(normKey(v.title), v); });
+  if (state.brotvorrat?.bestand !== null) namen.set('brot', { title: 'Brot', einheit: 'scheibe', kategorie: 'Backwaren' });
+  return namen;
+}
+// Artikel suchen, sonst in "liste" neu anlegen (Basiseinheit aus Rezept bzw. Vorrat)
+function esArtikelSichern(liste, z, vorratNamen) {
+  const basisVon = { g: 'g', kg: 'g', ml: 'ml', l: 'ml', cl: 'ml', dl: 'ml', 'Stück': 'Stück', Scheibe: 'Stück', Zehe: 'Stück', st: 'Stück', scheibe: 'Stück' };
+  let a = esFindeArtikel(liste, z.name);
+  const setzeBasis = (basis) => {
+    if (!basis || normZelle(a.Basiseinheit)) return;
+    a.Basiseinheit = basis;
+    if (basis === 'ml') { a.GrammProEL = 15; a.GrammProTL = 5; }
+  };
+  if (!a) {
+    const v = vorratNamen.get(normKey(z.name));
+    a = { ID: esArtikelId(z.name), Name: z.name, Synonyme: '', Basiseinheit: '', GrammProEL: '', GrammProTL: '', 'GrammProStück': '',
+      'Packungsgröße': '', HaltbarkeitTage: '', Kategorie: v?.kategorie || esKategorie(z.name), Aktiv: 'TRUE' };
+    setzeBasis(basisVon[v?.einheit]);
+    if (v?.einzelmenge > 0) a['Packungsgröße'] = inBasis(v.einzelmenge, v.einheit).menge;
+    liste.push(a);
+  }
+  if (!sdIstAktiv(a)) a.Aktiv = 'TRUE';
+  setzeBasis(basisVon[z.einheit]);
+  return a;
+}
+
+// ── TRELLO-IMPORT ─────────────────────────────────────────────
+// Liest Trello (nur GET), zeigt eine Vorschau und speichert erst nach
+// Bestätigung. Schon importierte Karten (TrelloID) werden nie überschrieben.
+let _esVorschau = null;
+async function starteTrelloImport(btn) {
+  if (!getTrelloCreds()?.boardId) { showToast('Auf diesem Gerät ist Trello nicht eingerichtet.', 5000); return; }
+  if (!(await stelleGoogleTokenSicher())) { showToast('Bitte zuerst bei Google auf "Verbinden" tippen.'); return; }
+  if (btn) btn.disabled = true;
+  try {
+    showToast('Lese Trello…');
+    // Erst abgleichen, damit Importe anderer Geräte bekannt sind
+    if (!(await synchronisiereEssen())) throw new Error('Das Essen-Sheet konnte nicht abgeglichen werden – siehe Fehlerlog.');
+    const lists = await trelloFetch(`/boards/${getTrelloCreds().boardId}/lists?cards=open&card_fields=name,desc,labels`);
+    const treffer = lists.filter(l => (l.name || '').trim().toLowerCase() === ES_TRELLO_LISTE.toLowerCase());
+    if (!treffer.length) throw new Error(`Liste „${ES_TRELLO_LISTE}“ nicht gefunden. Vorhanden: ${lists.map(l => l.name).join(', ')}`);
+    const karten = treffer.flatMap(l => l.cards || []);
+    const vorhanden = new Set(esListe('rezepte').map(r => normZelle(r.TrelloID)).filter(Boolean));
+    const neu = karten.filter(k => !vorhanden.has(k.id)).map(k => {
+      const { tags } = parseCardLabels(k);
+      const mahlzeiten = [...new Set((k.labels || []).map(l => matchMealTimeSlot(l.name || '')).filter(Boolean))];
+      return { id: k.id, titel: (k.name || '').trim() || '(ohne Titel)', tags, mahlzeiten, ...esZerlegeKarte(k.desc) };
+    });
+    _esVorschau = { gesamt: karten.length, neu };
+    zeigeImportVorschau();
+  } catch (err) {
+    ffLog('fehler', 'es_rezepte', `Trello-Import: ${err.message}`);
+    showToast(`Import nicht möglich: ${err.message}`, 8000);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function esInfoZeile(label, wert) {
+  return `<div class="sync-zeile"><span class="sync-name">${escHtml(label)}</span><span class="sync-wert">${escHtml(wert)}</span></div>`;
+}
+function zeigeImportVorschau() {
+  const { gesamt, neu } = _esVorschau;
+  const unsicher = neu.reduce((s, r) => s + r.unsicher.length, 0);
+  const ohneMahlzeit = neu.filter(r => !r.mahlzeiten.length).length;
+  const ohneZutaten = neu.filter(r => !r.zutaten.length).length;
+  document.getElementById('esImportInhalt').innerHTML =
+    esInfoZeile(`Karten in „${ES_TRELLO_LISTE}“`, gesamt)
+    + esInfoZeile('Schon importiert', gesamt - neu.length)
+    + esInfoZeile('Neue Rezepte', neu.length)
+    + (neu.length ? esInfoZeile('Zutaten', neu.reduce((s, r) => s + r.zutaten.length, 0))
+      + esInfoZeile('Unsichere Zeilen (Prüfliste)', unsicher)
+      + (ohneZutaten ? esInfoZeile('Ohne Zutaten', ohneZutaten) : '')
+      + (ohneMahlzeit ? esInfoZeile('Ohne Mahlzeit-Label', `${ohneMahlzeit} → Abend`) : '')
+      + `<label class="modal-label" for="esImportPortionen" style="margin-top:14px;">Für wie viele Portionen sind die Rezepte geschrieben?</label>
+         <input class="modal-input" id="esImportPortionen" type="number" inputmode="numeric" min="1" max="50" step="1" value="${ES_STANDARD_PORTIONEN}" />
+         <p class="sd-feld-hinweis">Gilt für alle neuen Rezepte. Danach je Rezept änderbar.</p>
+         <details class="es-details"><summary>Rezepte ansehen</summary>${neu.map(r =>
+           `<div class="sync-zeile"><span>${escHtml(r.titel)}</span><span class="sync-wert">${r.zutaten.length} Zutaten</span></div>`).join('')}</details>`
+      : '<p class="sd-text" style="margin-top:12px;">Alle Karten sind bereits importiert.</p>');
+  document.getElementById('esImportSpeichern').style.display = neu.length ? '' : 'none';
+  document.getElementById('esImportModal').classList.add('open');
+}
+
+function speichereTrelloImport() {
+  if (!_esVorschau?.neu.length) return;
+  const portionen = Number(document.getElementById('esImportPortionen').value);
+  if (!Number.isInteger(portionen) || portionen < 1 || portionen > 50) { showToast('Bitte eine ganze Zahl von 1 bis 50 angeben.'); return; }
+
+  const artikel = esListe('artikel'), rezepte = esListe('rezepte'), zutaten = esListe('zutaten');
+  const pruef = LS.get('ff_es_pruefzeilen', []);
+  const vorhanden = new Set(rezepte.map(r => normZelle(r.TrelloID)).filter(Boolean));
+  const zutatIds = new Set(zutaten.map(z => z.ID));
+  const vorratNamen = esVorratNamen();
+  let anzahl = 0;
+  _esVorschau.neu.forEach(r => {
+    if (vorhanden.has(r.id)) return; // inzwischen von einem anderen Gerät importiert
+    const rezeptId = 'rz_' + r.id;
+    rezepte.push({ ID: rezeptId, Titel: r.titel, Basisportionen: portionen, Mahlzeit: (r.mahlzeiten.length ? r.mahlzeiten : ['Abend']).join(', '),
+      Tags: r.tags.join(', '), Werkzeug: r.werkzeug, DauerMin: r.dauer, Zubereitung: r.zubereitung.join('\n'), Quelle: r.quelle.join('\n'),
+      BildLink: '', TrelloID: r.id, Aktiv: 'TRUE' });
+    r.zutaten.forEach((z, i) => {
+      const id = `zt_${r.id}_${i + 1}`;
+      const a = esArtikelSichern(artikel, z, vorratNamen);
+      if (zutatIds.has(id)) return;
+      zutaten.push({ ID: id, RezeptID: rezeptId, ArtikelID: a.ID, Menge: z.menge ?? '', Einheit: z.einheit, Hinweis: z.hinweis, Sortierung: i + 1 });
+    });
+    r.unsicher.forEach((u, i) => pruef.push({ id: `${r.id}_${i}`, rezeptId, zeile: u.zeile, als: u.als,
+      zutatIds: (u.indizes || []).map(n => `zt_${r.id}_${n + 1}`) }));
+    anzahl++;
+  });
+
+  // Ganz oder gar nicht: bei vollem Speicher alten Stand wiederherstellen
+  const neueWerte = { [esKey('artikel')]: artikel, [esKey('rezepte')]: rezepte, [esKey('zutaten')]: zutaten, ff_es_pruefzeilen: pruef };
+  const vorher = Object.keys(neueWerte).map(k => [k, localStorage.getItem(k)]);
+  try {
+    Object.entries(neueWerte).forEach(([k, v]) => LS.set(k, v));
+  } catch (err) {
+    vorher.forEach(([k, v]) => { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); });
+    ffLog('fehler', 'es_rezepte', `Import nicht gespeichert: ${err.message}`);
+    showToast('Import nicht gespeichert – Speicher auf dem Gerät ist voll.', 8000);
+    return;
+  }
+  _esVorschau = null;
+  document.getElementById('esImportModal').classList.remove('open');
+  ffLog('info', 'es_rezepte', `${anzahl} Rezepte aus Trello importiert.`);
+  showToast(`${anzahl} Rezepte importiert ✓ – wird übertragen…`, 5000);
+  ES_BEREICHE.forEach(erfasseLokaleAenderungen);
+  synchronisiereEssen();
+  oeffneEssenStamm('rezepte');
+}
+
+// ── PRÜFLISTE ─────────────────────────────────────────────────
+function esPruefzeilen() {
+  const ids = new Set(esListe('rezepte').map(r => r.ID));
+  return LS.get('ff_es_pruefzeilen', []).filter(p => ids.has(p.rezeptId));
+}
+// Zeile endgültig einordnen: 'zutat' oder 'zubereitung'
+function esOrdneZeileEin(pruefId, ziel) {
+  const p = esPruefzeilen().find(x => x.id === pruefId);
+  if (!p) return;
+  if (p.als !== ziel) {
+    const rezepte = esListe('rezepte'), artikel = esListe('artikel');
+    let zutaten = esListe('zutaten');
+    const r = rezepte.find(x => x.ID === p.rezeptId);
+    const zeilen = normZelle(r.Zubereitung).split('\n').filter(Boolean);
+    if (ziel === 'zubereitung') {
+      const weg = zutaten.filter(z => p.zutatIds.includes(z.ID));
+      zutaten = zutaten.filter(z => !p.zutatIds.includes(z.ID));
+      // Artikel, die sonst kein Rezept braucht und die niemand gepflegt hat, ausblenden
+      weg.forEach(z => {
+        const a = artikel.find(x => x.ID === z.ArtikelID);
+        if (a && !esSynonyme(a).length && !zutaten.some(x => x.ArtikelID === a.ID)) a.Aktiv = 'FALSE';
+      });
+      zeilen.push(p.zeile);
+    } else {
+      const neu = esZutatenAusZeile(p.zeile);
+      if (!neu.length) { showToast('In dieser Zeile ist kein Artikelname erkennbar.'); return; }
+      const i = zeilen.indexOf(p.zeile);
+      if (i >= 0) zeilen.splice(i, 1);
+      const sort = Math.max(0, ...zutaten.filter(z => z.RezeptID === r.ID).map(z => Number(z.Sortierung) || 0));
+      const vorratNamen = esVorratNamen();
+      neu.forEach((z, n) => zutaten.push({ ID: `zt_${p.id}_p${n + 1}`, RezeptID: r.ID, ArtikelID: esArtikelSichern(artikel, z, vorratNamen).ID,
+        Menge: z.menge ?? '', Einheit: z.einheit, Hinweis: z.hinweis, Sortierung: sort + n + 1 }));
+    }
+    r.Zubereitung = zeilen.join('\n');
+    esSpeichere('artikel', artikel);
+    esSpeichere('zutaten', zutaten);
+    esSpeichere('rezepte', rezepte);
+  }
+  LS.set('ff_es_pruefzeilen', LS.get('ff_es_pruefzeilen', []).filter(x => x.id !== pruefId));
+  esAnsichtenAuffrischen();
+}
+
+function esStamm(name) { // grobe Grundform: Zwiebeln → zwiebel, Eier → ei
+  const k = suchKey(name).replace(/[^a-z0-9]+/g, '');
+  return k.length > 3 ? k.replace(/(ern|en|er|n|e|s)$/, '') : k;
+}
+function esFastGleich(a, b) { // höchstens ein Tippfehler
+  if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 6) return false;
+  let i = 0, j = a.length, k = b.length;
+  while (i < j && i < k && a[i] === b[i]) i++;
+  while (j > i && k > i && a[j - 1] === b[k - 1]) { j--; k--; }
+  return j - i <= 1 && k - i <= 1;
+}
+function esAehnlich(a, b) {
+  const wa = suchKey(a).split(/[^a-z0-9]+/).filter(Boolean), wb = suchKey(b).split(/[^a-z0-9]+/).filter(Boolean);
+  if (!wa.length || !wb.length) return false;
+  if (esStamm(a) === esStamm(b) || esFastGleich(suchKey(a), suchKey(b))) return true;
+  const [kurz, lang] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
+  return kurz.length < lang.length && kurz.every(w => lang.some(x => esStamm(x) === esStamm(w)));
+}
+function esDubletten() {
+  const liste = esAktive('artikel'), paare = [];
+  liste.forEach((a, i) => liste.slice(i + 1).forEach(b => { if (esAehnlich(normZelle(a.Name), normZelle(b.Name))) paare.push([a, b]); }));
+  return paare;
+}
+function esOhneVorratsnamen() {
+  const namen = esVorratNamen();
+  return esAktive('artikel')
+    .filter(a => ![normZelle(a.Name), ...esSynonyme(a)].some(n => namen.has(normKey(n))))
+    .map(a => ({ a, vorschlaege: [...namen.values()].map(v => v.title).filter(t => esAehnlich(normZelle(a.Name), t)).slice(0, 3) }))
+    .sort((x, y) => (y.vorschlaege.length > 0) - (x.vorschlaege.length > 0) || normZelle(x.a.Name).localeCompare(normZelle(y.a.Name), 'de'));
+}
+function esMerkeSynonym(artikelId, synonym) {
+  const liste = esListe('artikel');
+  const a = liste.find(x => x.ID === artikelId);
+  if (!a) return;
+  a.Synonyme = [...new Set([...esSynonyme(a), synonym.replace(/,/g, ' ').trim()])].join(', ');
+  esSpeichere('artikel', liste);
+  showToast(`„${synonym}“ gehört jetzt zu „${normZelle(a.Name)}“ ✓`);
+  esAnsichtenAuffrischen();
+}
+
+// ── KARTE "ESSEN" (Familie) ───────────────────────────────────
+function renderEssenKarte() {
+  const el = document.getElementById('essenKarteInhalt');
+  if (!el) return;
+  if (!sdSheetId()) {
+    el.innerHTML = '<p class="sd-text">Bitte zuerst oben die Stammdaten einrichten. Dort wird die Verknüpfung zum Essen-Sheet für alle Geräte gespeichert.</p>';
+    return;
+  }
+  const id = essenSheetId();
+  if (!id) {
+    el.innerHTML = `<p class="sd-text">Eigenes Google Sheet für Rezepte und Artikel. Wochenplan und Einkauf laufen vorerst weiter über Trello.</p>
+      <div class="backup-aktionen">
+        <button type="button" class="connect-btn" id="esNeuBtn">Sheet anlegen</button>
+        <button type="button" class="connect-btn secondary" id="esVerbindenBtn">Vorhandenes verbinden</button>
+      </div>`;
+    document.getElementById('esNeuBtn').onclick = () => {
+      if (confirm('Ein neues Google Sheet „Essen“ anlegen?\n\nNur auf dem ERSTEN Gerät nötig. Weitere Geräte übernehmen es über die Stammdaten.')) legeEssenSheetAn();
+    };
+    document.getElementById('esVerbindenBtn').onclick = () => verbindeEssenSheet(extrahiereSheetId(prompt('Link oder ID des Essen-Sheets:')));
+    return;
+  }
+  const offen = esPruefzeilen().length;
+  const zeile = (reiter, text, wert) => `<div class="sync-zeile sd-klickbar" data-reiter="${reiter}"><span class="sync-name">${text}</span><span class="sync-wert">${wert} ›</span></div>`;
+  el.innerHTML = zeile('rezepte', 'Rezepte', esAktive('rezepte').length)
+    + zeile('pruefliste', 'Prüfliste', offen ? `${offen} offen` : 'ansehen')
+    + esInfoZeile('Artikel', esAktive('artikel').length)
+    + `<p class="sd-text sd-hinweis">Für das zweite Gerät bzw. die zweite Person: Das Sheet einmal in Google freigeben (Sheet öffnen → Teilen → als Bearbeiter).</p>
+    <div class="backup-aktionen">
+      <button type="button" class="connect-btn" id="esImportBtn">Rezepte aus Trello importieren</button>
+      <a class="connect-btn secondary sd-link" href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(id)}/edit" target="_blank" rel="noopener">Sheet öffnen</a>
+    </div>`;
+  el.querySelectorAll('[data-reiter]').forEach(z => { z.onclick = () => oeffneEssenStamm(z.dataset.reiter); });
+  document.getElementById('esImportBtn').onclick = (e) => starteTrelloImport(e.currentTarget);
+}
+
+// ── ANSICHT "REZEPTE" (nur lesen, Basisportionen änderbar) ────
+let _esReiter = 'rezepte';
+function oeffneEssenStamm(reiter) {
+  _esReiter = reiter || 'rezepte';
+  switchView('essenstamm');
+}
+function renderEssenStamm() {
+  const offen = esPruefzeilen().length;
+  const reiter = [['rezepte', 'Rezepte', esAktive('rezepte').length], ['pruefliste', 'Prüfliste', offen]];
+  document.getElementById('esReiter').innerHTML = reiter.map(([r, t, n]) =>
+    `<button type="button" class="filter-chip ${r === _esReiter ? 'aktiv' : ''}" data-reiter="${r}">${t} <span class="filter-chip-badge">${n}</span></button>`).join('');
+  document.querySelectorAll('#esReiter .filter-chip').forEach(b => { b.onclick = () => { _esReiter = b.dataset.reiter; renderEssenStamm(); }; });
+  document.getElementById('esSuche').style.display = _esReiter === 'rezepte' ? '' : 'none';
+  if (_esReiter === 'rezepte') renderEsRezepte(); else renderEsPruefliste();
+}
+function renderEsRezepte() {
+  const suche = suchKey(document.getElementById('esSuche').value);
+  const jeRezept = {};
+  esListe('zutaten').forEach(z => { jeRezept[z.RezeptID] = (jeRezept[z.RezeptID] || 0) + 1; });
+  const liste = esAktive('rezepte')
+    .filter(r => !suche || suchKey(`${r.Titel} ${r.Tags}`).includes(suche))
+    .sort((a, b) => normZelle(a.Titel).localeCompare(normZelle(b.Titel), 'de'));
+  const el = document.getElementById('esInhalt');
+  el.innerHTML = liste.length
+    ? `<div class="card sd-karte">${liste.map(r => `<button type="button" class="sd-zeile" data-id="${escHtml(r.ID)}">
+        <span class="sd-zeile-text"><span class="sd-zeile-haupt">${escHtml(r.Titel)}</span>
+        <span class="sd-zeile-neben">${escHtml([`${normZelle(r.Basisportionen) || '?'} Portionen`, `${jeRezept[r.ID] || 0} Zutaten`, normZelle(r.Mahlzeit), normZelle(r.Tags)].filter(Boolean).join(' · '))}</span></span>
+        <span class="sd-zeile-pfeil">›</span></button>`).join('')}</div>`
+    : `<div class="card sd-leer">${suche ? 'Nichts gefunden.' : 'Noch keine Rezepte. Import unter Familie → Essen starten.'}</div>`;
+  el.querySelectorAll('.sd-zeile').forEach(b => { b.onclick = () => zeigeEsRezept(b.dataset.id); });
+}
+function renderEsPruefliste() {
+  const zeilen = esPruefzeilen(), dubletten = esDubletten(), ohne = esOhneVorratsnamen();
+  const titel = {};
+  esListe('rezepte').forEach(r => { titel[r.ID] = normZelle(r.Titel); });
+  const el = document.getElementById('esInhalt');
+  const block = (ueberschrift, hinweis, inhalt) => `<div class="card"><div class="card-label">${ueberschrift}</div><p class="sd-text sd-hinweis">${hinweis}</p>${inhalt || '<div class="sync-leer">Nichts zu prüfen ✓</div>'}</div>`;
+  el.innerHTML =
+    block(`Unsichere Zeilen (${zeilen.length})`, 'Beim Import nicht eindeutig erkannt. Die markierte Einordnung gilt schon. Antippen bestätigt oder ändert sie. Diese Zeilen stehen nur auf dem Gerät, das importiert hat.',
+      zeilen.map(p => `<div class="es-pruef"><div class="sd-zeile-neben">${escHtml(titel[p.rezeptId])}</div><div class="sd-zeile-haupt">${escHtml(p.zeile)}</div>
+        <div class="es-pruef-btns">${[['zutat', 'Zutat'], ['zubereitung', 'Zubereitung']].map(([z, t]) =>
+          `<button type="button" class="connect-btn ${p.als === z ? '' : 'secondary'}" data-pruef="${escHtml(p.id)}" data-ziel="${z}">${t}</button>`).join('')}</div></div>`).join('')
+      + (zeilen.length > 1 ? '<button type="button" class="sd-mini-btn" id="esAlleOk" style="margin-top:12px;">Alle markierten Einordnungen bestätigen</button>' : ''))
+    + block(`Mögliche Dubletten (${dubletten.length})`, 'Ähnliche Artikelnamen. Zusammenführen kommt mit Phase E2.',
+      dubletten.map(([a, b]) => `<div class="sync-zeile"><span>${escHtml(a.Name)}</span><span>${escHtml(b.Name)}</span></div>`).join(''))
+    + block(`Ohne passenden Vorratsnamen (${ohne.length})`, 'Diese Artikel kommen im Vorrat nicht vor. Heißt der Artikel dort anders, den passenden Namen antippen.',
+      ohne.map(({ a, vorschlaege }) => `<div class="es-pruef"><div class="sd-zeile-haupt">${escHtml(a.Name)}</div>
+        ${vorschlaege.length ? `<div class="es-pruef-btns">${vorschlaege.map(v => `<button type="button" class="vorschlag-chip" data-artikel="${escHtml(a.ID)}" data-syn="${escHtml(v)}">= ${escHtml(v)}</button>`).join('')}</div>` : ''}</div>`).join(''));
+  el.querySelectorAll('[data-pruef]').forEach(b => { b.onclick = () => esOrdneZeileEin(b.dataset.pruef, b.dataset.ziel); });
+  el.querySelectorAll('[data-syn]').forEach(b => { b.onclick = () => esMerkeSynonym(b.dataset.artikel, b.dataset.syn); });
+  const alle = document.getElementById('esAlleOk');
+  if (alle) alle.onclick = () => {
+    if (!confirm(`${zeilen.length} Zeilen so übernehmen, wie sie markiert sind?`)) return;
+    LS.set('ff_es_pruefzeilen', []);
+    esAnsichtenAuffrischen();
+  };
+}
+
+let _esRezeptId = null;
+function zeigeEsRezept(id) {
+  const r = esListe('rezepte').find(x => x.ID === id);
+  if (!r) return;
+  _esRezeptId = id;
+  const namen = {};
+  esListe('artikel').forEach(a => { namen[a.ID] = normZelle(a.Name); });
+  const zutaten = esListe('zutaten').filter(z => z.RezeptID === id).sort((a, b) => (Number(a.Sortierung) || 0) - (Number(b.Sortierung) || 0));
+  const badges = [...normZelle(r.Mahlzeit).split(','), ...normZelle(r.Tags).split(','), normZelle(r.Werkzeug), normZelle(r.DauerMin) && `${r.DauerMin} Min`]
+    .map(t => String(t || '').trim()).filter(Boolean);
+  const mengeText = (z) => normZelle(z.Menge) === '' ? '' : `${Number(z.Menge).toLocaleString('de-DE', { maximumFractionDigits: 3 })} ${normZelle(z.Einheit)}`.trim();
+  // Nur echte http(s)-Adressen werden zu Links, alles andere bleibt Text
+  const quelle = normZelle(r.Quelle).split('\n').filter(Boolean).map(q => {
+    const url = q.match(/https?:\/\/[^\s)\]]+/i)?.[0];
+    return url ? `<a href="${escHtml(url)}" target="_blank" rel="noopener noreferrer">${escHtml(url)}</a>` : escHtml(q);
+  }).join('<br>');
+  document.getElementById('esRezeptTitel').textContent = normZelle(r.Titel);
+  document.getElementById('esRezeptInhalt').innerHTML = `
+    ${badges.length ? `<div class="gericht-detail-tags">${badges.map(b => `<span class="essen-tag">${escHtml(b)}</span>`).join('')}</div>` : ''}
+    <label class="modal-label" for="esRezeptPortionen">Zutaten gelten für … Portionen</label>
+    <input class="modal-input" id="esRezeptPortionen" type="number" inputmode="numeric" min="1" max="50" step="1" value="${escHtml(r.Basisportionen)}" />
+    <div class="gericht-detail-zutaten-label">Zutaten (${zutaten.length})</div>
+    <div class="es-zutaten">${zutaten.map(z => `<div class="gericht-detail-zutat"><span>${escHtml(namen[z.ArtikelID] || z.ArtikelID)}${normZelle(z.Hinweis) ? `<span class="sd-zeile-neben"> · ${escHtml(z.Hinweis)}</span>` : ''}</span>
+      <span class="gericht-detail-zutat-menge">${escHtml(mengeText(z))}</span></div>`).join('') || '<div class="sync-leer">Keine Zutaten erkannt.</div>'}</div>
+    ${normZelle(r.Zubereitung) ? `<div class="gericht-detail-zutaten-label">Zubereitung</div><div class="es-text">${escHtml(r.Zubereitung)}</div>` : ''}
+    ${quelle ? `<div class="gericht-detail-zutaten-label">Quelle</div><div class="es-text">${quelle}</div>` : ''}`;
+  document.getElementById('esRezeptModal').classList.add('open');
+}
+function speichereEsPortionen() {
+  const n = Number(document.getElementById('esRezeptPortionen').value);
+  if (!Number.isInteger(n) || n < 1 || n > 50) { showToast('Bitte eine ganze Zahl von 1 bis 50 angeben.'); return; }
+  const liste = esListe('rezepte');
+  const r = liste.find(x => x.ID === _esRezeptId);
+  if (r && Number(r.Basisportionen) !== n) {
+    r.Basisportionen = n;
+    esSpeichere('rezepte', liste);
+    showToast('Gespeichert ✓');
+  }
+  document.getElementById('esRezeptModal').classList.remove('open');
+  esAnsichtenAuffrischen();
+}
+
+function setupEssenStamm() {
+  const zu = (id) => () => document.getElementById(id).classList.remove('open');
+  document.getElementById('esZurueckBtn').onclick = () => switchView('familie');
+  document.getElementById('esSuche').oninput = renderEsRezepte;
+  document.getElementById('esImportAbbrechen').onclick = zu('esImportModal');
+  document.getElementById('esImportSpeichern').onclick = speichereTrelloImport;
+  document.getElementById('esRezeptAbbrechen').onclick = zu('esRezeptModal');
+  document.getElementById('esRezeptSpeichern').onclick = speichereEsPortionen;
+}
+/* ===== ENDE SEKTION: Essen ===== */
 
 // ── TRELLO ────────────────────────────────────────────────────
 const TRELLO_DAY_LISTS = ['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'];

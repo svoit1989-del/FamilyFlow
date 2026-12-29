@@ -1,5 +1,14 @@
 # Changelog FamilyFlow
 
+## 1.15.0 – Essen Phase E1: Sheet, Artikelstamm und Trello-Import
+- Neue Karte „Essen: Rezepte & Artikel“ unter Familie: legt das Google Sheet „FamilyManager – Essen“ mit den Tabs Artikel, Rezepte, Zutaten und Wochenplan an oder verbindet ein vorhandenes. Die ID steht in den Stammdaten (`EssenSheetID`) und gilt so auf allen Geräten.
+- Import der Trello-Liste „Hauptgerichte“ mit Vorschau und Abfrage der Basisportionen. Trello wird nur gelesen. Schon importierte Karten (`TrelloID`) werden nie doppelt angelegt oder überschrieben; IDs leiten sich aus Karte bzw. Artikelname ab.
+- Prüfliste: unsichere Zeilen (Zutat oder Zubereitung), mögliche Artikel-Dubletten, Artikel ohne passenden Vorratsnamen (Vorschlag antippen → Synonym).
+- Rezeptansicht zum Vergleichen (nur lesen, Basisportionen änderbar).
+- Backup: „auch ins Sheet“ umfasst jetzt Essen, sofern das Backup diese Daten enthält.
+- Tab „Rezepte“ hat zusätzlich zum Konzept die Spalte `Werkzeug` (für die Vorschlagslogik in E4).
+- Wochenplan, Vorschläge und Einkauf laufen unverändert über Trello.
+
 ## 1.14.1 – Fix: Folgeaufgaben zählen als Geräte-Nutzung
 - Abgehakte Folgeaufgaben aus Regeln (z. B. „Trockner starten“) zählten nicht für Nutzung und Lauf-Zähler: Sie sind keine echten Aufgaben, ihre Haken lagen nur auf dem Gerät und verfielen nach 30 Tagen.
 - Neu: dauerhaftes Nutzungs-Protokoll (`ff_geraet_nutzung`). Abhaken trägt ein, Aufheben entfernt. Dashboard, Lauf-Zähler und Nutzungsstatistik zählen echte Aufgaben und Folgeaufgaben zusammen.
