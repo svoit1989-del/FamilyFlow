@@ -1202,7 +1202,24 @@ button { cursor: pointer; border: none; background: none; font: inherit; }
 .es-chat-zutat { display: flex; justify-content: space-between; gap: 10px; font-size: 0.88rem; overflow-wrap: anywhere; }
 .es-chat-zutat .gericht-detail-zutat-menge { flex-shrink: 0; }
 .es-zuordnung { margin: 8px 0 0; }
-#esChatModal { align-items: flex-start; } /* oben, damit die Tastatur das Feld nicht verdeckt */
+.es-woche-nav { display: flex; align-items: center; gap: 8px; font-size: 0.82rem; font-weight: 700; color: var(--forest); }
+.es-rund:disabled { opacity: 0.3; }
+.es-woche-nav .es-rund.klein, .es-stepper .es-rund.klein, .es-vor .es-rund.klein { width: 36px; height: 36px; }
+.es-woche-nav .es-rund.klein { background: #fff; }
+#esWocheText { white-space: nowrap; font-size: 0.76rem; }
+#esRezeptModal .modal-btn { padding-left: 6px; padding-right: 6px; min-width: 0; font-size: 0.84rem; }
+.es-stepper { display: flex; align-items: center; gap: 10px; }
+.es-mahl { flex-wrap: nowrap; }
+.es-mahl-titel { flex: 1; min-width: 0; text-align: left; font-size: 0.92rem; font-weight: 700; color: var(--forest); overflow-wrap: anywhere; }
+.es-mahl .gegessen-btn { padding: 8px 14px; }
+.es-mahl.entfallen { opacity: 0.55; }
+.es-mahl.entfallen .es-mahl-titel { text-decoration: line-through; }
+.es-plus { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.vorschlag-chip.es-offen { background: var(--green); color: #fff; }
+.es-vor { display: flex; align-items: center; gap: 10px; }
+.es-vor label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.es-vor input { width: 20px; height: 20px; flex-shrink: 0; accent-color: var(--green); }
+#esWahlModal, #esChatModal { align-items: flex-start; } /* oben, damit die Tastatur das Feld nicht verdeckt */
 .es-bild-btns { display: flex; gap: 8px; }
 .es-bild-btns .connect-btn { flex: 1; padding: 12px 6px; }
 .es-bild-btns .connect-btn:disabled { opacity: 0.5; }
@@ -1875,6 +1892,7 @@ select.modal-input { background: #fff; }
           <span class="essen-tag">🥗 Salat</span>
           <span class="essen-tag">🍮 Pudding</span>
         </div>
+        <button type="button" class="sd-mini-btn" id="essenNaechste" style="display:none;"></button>
       </div>
 
       <!-- Kachel 4: Aufgaben -->
@@ -1918,8 +1936,13 @@ select.modal-input { background: #fff; }
       <div id="essenReiter" class="filter-chips"></div>
       <div class="kw-header-row">
         <span id="essenKWHeader" class="kw-badge"></span>
+        <div id="esWocheNav" class="es-woche-nav" style="display:none;"><button type="button" class="es-rund klein" id="esWocheZurueck" aria-label="Diese Woche">‹</button><span id="esWocheText"></span><button type="button" class="es-rund klein" id="esWocheVor" aria-label="Nächste Woche">›</button></div>
         <button class="vorschlag-btn" id="vorschlagBtn">✨ Vorschläge erstellen</button>
       </div>
+      <button type="button" class="sd-mini-btn" id="esVorwocheBtn" style="display:none;align-self:flex-start;">Vorwoche kopieren</button>
+      <div class="card" id="esUmstellen" style="display:none;"><p class="sd-text">Dieser Plan kommt aus Trello. Du kannst ihn jetzt direkt in der App führen, zwei Wochen im Voraus und mit deinen Rezepten.</p>
+        <button type="button" class="connect-btn" id="esUmstellenBtn">Wochenplan in der App führen</button></div>
+      <div id="esOffene"></div>
       <div id="essenWoche"></div>
     </section>
 
@@ -2217,7 +2240,8 @@ select.modal-input { background: #fff; }
         <div id="esRezeptInhalt"></div>
         <div class="modal-actions" style="margin-top:16px;">
           <button class="modal-btn secondary" id="esRezeptAbbrechen">Schließen</button>
-          <button class="modal-btn primary" id="esRezeptBearbeiten">Bearbeiten</button>
+          <button class="modal-btn secondary" id="esRezeptBearbeiten">Bearbeiten</button>
+          <button class="modal-btn primary" id="esRezeptPlanen">Einplanen</button>
         </div>
       </div>
     </div>
@@ -2230,6 +2254,26 @@ select.modal-input { background: #fff; }
           <button class="modal-btn secondary" id="esMaskeAbbrechen">Abbrechen</button>
           <button class="modal-btn primary" id="esMaskeSpeichern">Speichern</button>
         </div>
+      </div>
+    </div>
+
+    <div class="modal-overlay" id="esMahlModal">
+      <div class="modal-box">
+        <div class="modal-title" id="esMahlTitel"></div>
+        <div id="esMahlInhalt"></div>
+        <div class="modal-actions" style="margin-top:16px;">
+          <button class="modal-btn secondary" id="esMahlAbbrechen">Schließen</button>
+          <button class="modal-btn primary" id="esMahlSpeichern">Speichern</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-overlay" id="esWahlModal">
+      <div class="modal-box">
+        <div class="modal-title" id="esWahlTitel"></div>
+        <input class="modal-input" id="esWahlSuche" type="search" placeholder="Rezept suchen oder Freitext" aria-label="Rezept suchen oder Freitext" autocomplete="off">
+        <div id="esWahlListe"></div>
+        <div class="modal-actions" style="margin-top:16px;"><button class="modal-btn secondary" id="esWahlAbbrechen">Abbrechen</button></div>
       </div>
     </div>
 
@@ -2292,7 +2336,7 @@ select.modal-input { background: #fff; }
     <!-- VORSCHLAG MODAL -->
     <div class="modal-overlay" id="vorschlagModal">
       <div class="modal-box">
-        <div class="modal-title">Vorschläge für diese Woche</div>
+        <div class="modal-title" id="vorschlagTitel">Vorschläge für diese Woche</div>
         <p class="modal-hint">Basierend auf deinem Gericht-Pool, Wochenregeln und wann du was zuletzt gegessen hast.</p>
         <div id="vorschlagListe" class="vorschlag-liste"></div>
         <div class="modal-actions" style="margin-top:16px;">
@@ -4230,12 +4274,12 @@ function erstellePufferVorschlaege(dateStr, cap) {
 
   // 2) Schnelles Abendessen statt aufwändig kochen
   const tagName = wochentagVon(dateStr);
-  const abend = (state.essenWoche?.[tagName]?.Abend || [])[0];
+  const abend = esQuelleApp() ? esEintraegeAm(dateStr).find(x => x.slot === 'Abend')?.entry : (state.essenWoche?.[tagName]?.Abend || [])[0];
   if (!abend || !istSchnellesEssen(abend)) {
     schnelleEssenOptionen().slice(0, 2).forEach(({ v: item, art }) => {
       const statt = abend ? `statt „${abend.title}" ` : '';
       v.push({ text: `🍽️ ${statt}${art} „${item.title}"`, gewinn: null, hinweisGewinn: 'spart Kochzeit',
-               aktion: () => planeSchnellesEssen(tagName, item, art) });
+               aktion: () => planeSchnellesEssen(tagName, item, art, dateStr) });
     });
   }
 
@@ -4293,7 +4337,15 @@ function renderPufferVorschlaege(containerId, dateStr, cap) {
 
 // Schnelles Essen in den Essensplan setzen. Beim "Gegessen"-Abhaken wird
 // der Vorrat-Eintrag (Reste/Gefriergut) wie gewohnt entfernt.
-function planeSchnellesEssen(tagName, item, art) {
+function planeSchnellesEssen(tagName, item, art, dateStr) {
+  if (esQuelleApp()) { // bisheriges Abendessen bleibt als "entfallen" sichtbar
+    const offen = new Set(esPlan().filter(m => m.datum === dateStr && m.slot === 'Abend' && esGeplant(m)).map(m => m.id));
+    esAenderePlan(liste => {
+      liste.forEach(z => { if (offen.has(z.ID)) z.Status = 'entfallen'; });
+      esPlanZeile(liste, { datum: dateStr, slot: 'Abend', freitext: (art === 'Gefriergut' ? ES_EIS : '') + item.title });
+    });
+    return;
+  }
   const essenWoche = { ...state.essenWoche };
   const tag = essenWoche[tagName] || { Frühstück: [], Mittag: [], Abend: [], sonstige: [] };
   tag.Abend = [{
@@ -4426,7 +4478,7 @@ function renderEssenHeute() {
   // Tags der Hauptmahlzeit
   if (hauptmahlzeit?.tags?.length) hauptmahlzeit.tags.forEach(t => badges.push(t));
 
-  extras.innerHTML = badges.map(t => `<span class="essen-tag">${t}</span>`).join('');
+  extras.innerHTML = badges.map(t => `<span class="essen-tag">${escHtml(t)}</span>`).join('');
 }
 
 // ── BROTVORRAT ────────────────────────────────────────────────
@@ -4437,7 +4489,13 @@ const BROTVORRAT_VORLAUF_TAGE = 2;
 
 // Ermittelt den Brotverbrauch (in Scheiben) für einen einzelnen Tag,
 // basierend auf allen geplanten Mahlzeiten (essenWoche) an diesem Wochentag.
-function getBrotVerbrauchFuerTag(dayName_) {
+function getBrotVerbrauchFuerTag(dayName_, dateStr) {
+  // App-Plan: nach Datum. Vergangenes zählt nicht – Abgehaktes ist schon
+  // abgezogen, nicht Abgehaktes wird im Wochenplan erfragt.
+  if (esQuelleApp()) {
+    return dateStr < today() ? 0 : esEintraegeAm(dateStr).flatMap(x => x.entry.zutaten)
+      .reduce((s, z) => s + (z.title.toLowerCase().includes('brot') && z.menge !== null ? z.menge : 0), 0);
+  }
   const pool = LS.get('ff_gerichtPool', []);
   const poolByTitle = {};
   pool.forEach(g => { poolByTitle[g.title] = g; });
@@ -4481,7 +4539,7 @@ function getBrotVerbrauchProTag() {
     dt.setDate(heute.getDate() + i);
     const dateStr   = toLocalDateStr(dt);
     const dayIndex  = (dt.getDay() + 6) % 7; // Mo=0..So=6
-    verbrauchProTag[dateStr] = getBrotVerbrauchFuerTag(days[dayIndex]);
+    verbrauchProTag[dateStr] = getBrotVerbrauchFuerTag(days[dayIndex], dateStr);
   }
 
   return verbrauchProTag;
@@ -4507,7 +4565,7 @@ function checkBrotvorratKnapp() {
     for (let dt = new Date(start); dt <= gestern; dt.setDate(dt.getDate() + 1)) {
       if (toLocalDateStr(dt) === vorrat.letztGebacken) continue; // Backtag selbst zählt nicht als Verbrauchstag
       const dayIndex = (dt.getDay() + 6) % 7;
-      bestandJetzt -= getBrotVerbrauchFuerTag(days[dayIndex]);
+      bestandJetzt -= getBrotVerbrauchFuerTag(days[dayIndex], toLocalDateStr(dt));
     }
   }
 
@@ -5097,10 +5155,12 @@ function renderPosteingangLink() {
 }
 
 function renderHome() {
+  esSpiegele(); // App-Wochenplan: neue Woche übernehmen
   renderPosteingangLink();
   renderPuffer();
   renderTermine();
   renderEssenHeute();
+  renderNaechsteWoche();
   renderAufgaben();
   renderHinweise();
 }
@@ -5157,6 +5217,8 @@ const MEAL_TIME_ORDER = [
 
 function renderEssenView() {
   renderEssenReiter('essenReiter', 'woche');
+  renderEssenKopf();
+  if (esQuelleApp()) { renderEssenWocheApp(); return; }
   const days   = ['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'];
   const dn     = dayName();
   const monday = getMondayOfCurrentWeek();
@@ -5366,6 +5428,8 @@ function renderKuehltruhe() {}
 let _aktuellerVorschlag = null;
 
 function openVorschlagModal() {
+  document.getElementById('vorschlagTitel').textContent = 'Vorschläge für diese Woche';
+  _esVorschlag = null;
   const vorschlag = buildWochenvorschlag();
   _aktuellerVorschlag = vorschlag;
 
@@ -5403,6 +5467,7 @@ function openVorschlagModal() {
 }
 
 function uebernehmeVorschlag() {
+  if (_esVorschlag) { esUebernehmeVorschlaege(); return; }
   if (!_aktuellerVorschlag) return;
   const essenWoche = { ...state.essenWoche };
   const regeln = getWochenregeln();
@@ -5494,7 +5559,7 @@ function renderEinkauf() {
               <div class="einkauf-item${einkaufDetailsHtml(item) ? ' aufklappbar' : ''}${_einkaufOffen.has(item.id) ? ' offen' : ''}" data-eid="${item.id}">
                 <div class="einkauf-cb" data-eid="${item.id}"></div>
                 <div class="einkauf-item-body" data-toggle="${item.id}">
-                  <span class="einkauf-item-title">${item.title}</span>
+                  <span class="einkauf-item-title">${escHtml(item.title)}</span>
                   ${mengeStrFor(item)}
                   ${item.fuer ? `<span class="einkauf-fuer">für: ${item.fuer}</span>` : ''}
                 </div>
@@ -5544,13 +5609,13 @@ function einkaufDetailsHtml(item) {
   }
   const reihenfolge = t => { const i = GEGESSEN_TAGE.indexOf(t); return i < 0 ? 9 : i; };
   const zeilen = herkunft.slice()
-    .sort((a, b) => reihenfolge(a.tag) - reihenfolge(b.tag))
+    .sort((a, b) => (a.datum && b.datum ? a.datum.localeCompare(b.datum) : reihenfolge(a.tag) - reihenfolge(b.tag)))
     .map(h => {
       const gegessen = h.entryId && GEGESSEN_TAGE.includes(h.tag)
         && istGegessen(h.tag, '', { id: h.entryId, title: h.gericht });
       const menge = h.menge !== null && h.menge !== undefined ? formatMenge(h.menge, h.einheit) : '';
       return `<div class="einkauf-herkunft${gegessen ? ' gegessen' : ''}">
-        <span>${escAttr(h.gericht)} <span class="einkauf-tag">${escAttr((h.tag || '').slice(0, 2))}</span></span>
+        <span>${escAttr(h.gericht)} <span class="einkauf-tag">${escAttr(h.datum ? esKurzTag(h.datum) : (h.tag || '').slice(0, 2))}</span></span>
         <span>${menge}${gegessen ? ' · ✓ gegessen' : ''}</span>
       </div>`;
     }).join('');
@@ -5577,7 +5642,7 @@ function renderEinkaufErledigt() {
     <div class="einkauf-item checked" data-eid="${item.id}">
       <div class="einkauf-cb checked" data-eid="${item.id}">✓</div>
       <div class="einkauf-item-body">
-        <span class="einkauf-item-title">${item.title}</span>
+        <span class="einkauf-item-title">${escHtml(item.title)}</span>
       </div>
     </div>`).join('');
 
@@ -7977,7 +8042,7 @@ function renderConnections() {
     tStatus.textContent = 'Verbunden ✓';
     tStatus.classList.add('connected');
     tBtn.textContent = 'Erneut syncen';
-    tBtn.onclick = () => syncTrello();
+    tBtn.onclick = () => { if (esQuelleApp()) showToast('Der Wochenplan läuft in der App, Trello wird nicht mehr gelesen.', 5000); else syncTrello(); };
   } else {
     tStatus.textContent = 'Nicht verbunden';
     tStatus.classList.remove('connected');
@@ -8363,6 +8428,7 @@ function init() {
   migriereRegelWaescheKette();
   setupStammdatenAnsicht();
   setupEssenStamm();
+  setupEssenWoche();
   setupAufgabePerson();
   pruefeEinrichtungslink();
   setupLagerortPaare();
@@ -8392,7 +8458,7 @@ function init() {
   // sonst wird die Einkaufsliste gegen einen veralteten Vorrat abgeglichen.
   (async () => {
     if (isSheetsConnected() || (sdSheetId() && isGoogleConnected())) await syncSheets();
-    if (getTrelloCreds()?.boardId) await syncTrello();
+    if (getTrelloCreds()?.boardId || esQuelleApp()) await syncTrello();
     refreshAllViews();
   })();
 
@@ -9050,7 +9116,7 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
 
 // ── FF-CORE: Anbindung von FamilyFlow ─────────────────────────
 ffApp.name = 'FamilyFlow';
-ffApp.version = '1.17.1';
+ffApp.version = '1.18.0';
 ffHooks.googleVerbunden = () => onGoogleConnected();
 ffHooks.statusGeaendert = () => { if (document.getElementById('sheetsStatus')) renderConnections(); };
 ffHooks.offeneNachreichen = () => { if (LS.get('ff_gegessen_offen', []).length) sendeGegessenWarteschlange(); };
@@ -9068,6 +9134,7 @@ ffHooks.nachStammdatenAbgleich = (tab) => {
   uebernehmeKonfiguration();
   // Essen-Sheet kam gerade erst über die Stammdaten an → gleich abgleichen
   if (essenSheetId() && !getSyncStatus().es_rezepte?.ok) synchronisiereEssen();
+  esPruefeQuelle(); // Umschaltung von einem anderen Gerät
 };
 
 /* ===== SEKTION: Stammdaten (FamilyFlow) ===== */
@@ -9987,8 +10054,7 @@ async function syncSheets() {
 // Stammdaten (Konfiguration → EssenSheetID) und gilt damit auf allen Geräten.
 // Lokal liegt jeder Tab unter ff_es_<tab> als Liste von Objekten, deren
 // Schlüssel die Spaltennamen sind (wie bei den Stammdaten).
-// E1 liest Trello nur. Wochenplan, Vorschläge und Einkauf laufen bis zur
-// Umstellung (E4/E5) unverändert über syncTrello().
+// Wochenplan und Vorschläge: siehe Sektion "Essen – Wochenplan" (E4).
 const ES_SHEET_TITEL = 'FamilyManager – Essen';
 const ES_TABS = {
   artikel:    { tab: 'Artikel',    praefix: 'ar_', spalten: ['ID', 'Name', 'Synonyme', 'Basiseinheit', 'GrammProEL', 'GrammProTL', 'GrammProStück', 'Packungsgröße', 'HaltbarkeitTage', 'Kategorie', 'Aktiv', 'ZuletztGeändert'] },
@@ -10019,7 +10085,7 @@ Object.entries(ES_TABS).forEach(([name, t]) => {
     spalten: t.spalten,
     idPraefix: t.praefix,
     lesen: () => esListe(name),
-    schreiben: (items) => LS.set(esKey(name), items),
+    schreiben: (items) => { LS.set(esKey(name), items); esAuffrischenBald(); },
     zuZeile: (o) => t.spalten.map(sp => (sp === 'ZuletztGeändert' ? '' : (o[sp] ?? ''))),
     vonZeile: (z) => {
       const o = {};
@@ -10040,6 +10106,15 @@ function synchronisiereEssen() {
 function esAnsichtenAuffrischen() {
   renderEssenKarte();
   if (state.activeView === 'essenstamm') renderEssenStamm();
+  if (!esQuelleApp()) return;
+  aktualisiereEinkaufslisteGegenVorrat();
+  if (['home', 'essen', 'einkauf'].includes(state.activeView)) refreshAllViews();
+}
+// Der Abgleich schreibt mehrere Tabs kurz nacheinander → einmal zeichnen
+let _esAuffrischen = null;
+function esAuffrischenBald() {
+  clearTimeout(_esAuffrischen);
+  _esAuffrischen = setTimeout(esAnsichtenAuffrischen, 150);
 }
 
 // ── SHEET ANLEGEN / VERBINDEN ─────────────────────────────────
@@ -10503,7 +10578,7 @@ function renderEssenKarte() {
   }
   const id = essenSheetId();
   if (!id) {
-    el.innerHTML = `<p class="sd-text">Eigenes Google Sheet für Rezepte und Artikel. Wochenplan und Einkauf laufen vorerst weiter über Trello.</p>
+    el.innerHTML = `<p class="sd-text">Eigenes Google Sheet für Rezepte und Artikel. Der Wochenplan läuft weiter über Trello, bis du ihn umstellst.</p>
       <div class="backup-aktionen">
         <button type="button" class="connect-btn" id="esNeuBtn">Sheet anlegen</button>
         <button type="button" class="connect-btn secondary" id="esVerbindenBtn">Vorhandenes verbinden</button>
@@ -10519,12 +10594,19 @@ function renderEssenKarte() {
   el.innerHTML = zeile('rezepte', 'Rezepte', esAktive('rezepte').length)
     + zeile('pruefliste', 'Prüfliste', offen ? `${offen} offen` : 'ansehen')
     + zeile('artikel', 'Artikel', esAktive('artikel').length)
+    + `<div class="sync-zeile sd-klickbar" id="esQuelleZeile"><span class="sync-name">Wochenplan aus</span><span class="sync-wert">${esQuelleApp() ? 'App' : 'Trello'} · ändern ›</span></div>
+      <div class="sync-zeile"><span class="sync-name">Portionen je Mahlzeit</span><span class="es-stepper"><button type="button" class="es-rund klein" data-port="-1" aria-label="Weniger Portionen">−</button><b>${esStandardPortionen()}</b><button type="button" class="es-rund klein" data-port="1" aria-label="Mehr Portionen">+</button></span></div>`
     + `<p class="sd-text sd-hinweis">Für das zweite Gerät bzw. die zweite Person: Das Sheet einmal in Google freigeben (Sheet öffnen → Teilen → als Bearbeiter).</p>
     <div class="backup-aktionen">
       <button type="button" class="connect-btn" id="esImportBtn">Rezepte aus Trello importieren</button>
       <a class="connect-btn secondary sd-link" href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(id)}/edit" target="_blank" rel="noopener">Sheet öffnen</a>
     </div>`;
   el.querySelectorAll('[data-reiter]').forEach(z => { z.onclick = () => oeffneEssenStamm(z.dataset.reiter); });
+  document.getElementById('esQuelleZeile').onclick = esWechsleQuelle;
+  el.querySelectorAll('[data-port]').forEach(b => { b.onclick = () => {
+    sdSetzeKonfig({ EssenPortionen: Math.min(50, Math.max(1, esStandardPortionen() + Number(b.dataset.port))) });
+    renderEssenKarte();
+  }; });
   document.getElementById('esImportBtn').onclick = (e) => starteTrelloImport(e.currentTarget);
 }
 
@@ -10746,6 +10828,7 @@ function renderEsRezeptDetail() {
       <span class="gericht-detail-zutat-menge">${escHtml(esMenge(menge, z.Einheit))}</span></div>`;
   }).join('');
   document.getElementById('esRezeptTitel').textContent = normZelle(r.Titel);
+  document.getElementById('esRezeptPlanen').style.display = esQuelleApp() && sdIstAktiv(r) ? '' : 'none';
   document.getElementById('esRezeptInhalt').innerHTML = `
     ${badges.length ? `<div class="gericht-detail-tags">${badges.map(b => `<span class="essen-tag">${escHtml(b)}</span>`).join('')}</div>` : ''}
     <div class="gericht-detail-last">${escHtml(esWannText(esZuletztGegessen()[normKey(normZelle(r.Titel))]))}</div>
@@ -11478,6 +11561,552 @@ function setupEssenStamm() {
 }
 /* ===== ENDE SEKTION: Essen ===== */
 
+/* ===== SEKTION: Essen – Wochenplan (Phase E4) ===== */
+// Schalter "Quelle" (Stammdaten → Konfiguration → EssenQuelle, gilt für alle
+// Geräte): 'Trello' (Standard) oder 'App'. Im App-Betrieb wird der Plan der
+// laufenden Woche nach state.essenWoche gespiegelt und der Bedarf nach
+// ff_wochenbedarf_cache geschrieben. Startseite, Brot, Auftauen und Einkauf
+// lesen damit weiter dieselben Stellen, und nie erzeugen beide Quellen Bedarf.
+const ES_SLOTS = [['Frühstück', '🥐'], ['Mittag', '🍽️'], ['Abend', '🌙']];
+const ES_EIS = '🧊 '; // Freitext-Kennung: tiefgefrorenes, fertiges Gericht
+const ES_OFFEN_TAGE = 14; // so lange wird nach vergangenen Mahlzeiten gefragt
+const esQuelleApp = () => !!essenSheetId() && sdKonfig('EssenQuelle') === 'App';
+function esStandardPortionen() {
+  const n = Number(sdKonfig('EssenPortionen'));
+  return Number.isInteger(n) && n >= 1 && n <= 50 ? n : ES_STANDARD_PORTIONEN;
+}
+function esDatum(w) {
+  const t = normZelle(w);
+  let m;
+  if ((m = t.match(/^(\d{4}-\d{2}-\d{2})/))) return m[1];
+  if ((m = t.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/))) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  if (/^\d{5}$/.test(t)) return new Date(Date.UTC(1899, 11, 30) + t * 86400000).toISOString().slice(0, 10); // Google-Datumszahl
+  return '';
+}
+const esMontag = (woche = 0) => datumPlusTage(toLocalDateStr(getMondayOfCurrentWeek()), woche * 7);
+const esKurzTag = (datum) => new Date(datum + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' }).replace(',', '');
+
+// Alle Mahlzeiten als { id, datum, slot, rezeptId, titel, eis, portionen, entfallen, gegessen }
+function esPlan() {
+  const rezepte = {}, gegessen = getGegessen();
+  // Haken gelten je Mahlzeit, auch wenn ein anderes Gerät sie inzwischen verschoben hat
+  const gegessenIds = new Set(Object.keys(gegessen).map(k => k.slice(k.indexOf('|') + 1)));
+  esListe('rezepte').forEach(r => { rezepte[r.ID] = r; });
+  return esListe('wochenplan').map(m => {
+    const id = normZelle(m.ID), frei = normZelle(m.Freitext), rezept = rezepte[m.RezeptID];
+    const slot = normZelle(m.Mahlzeit), portionen = Number(m.Portionen);
+    return {
+      id, datum: esDatum(m.Datum), slot: ES_SLOTS.some(([s]) => s === slot) ? slot : 'Abend', rezept,
+      titel: rezept ? normZelle(rezept.Titel) : frei.replace(ES_EIS, '').trim() || '(Rezept fehlt)',
+      eis: !rezept && frei.startsWith(ES_EIS), portionen: portionen > 0 ? portionen : esStandardPortionen(),
+      entfallen: normKey(normZelle(m.Status)) === 'entfallen', gegessen: gegessenIds.has(id),
+    };
+  }).filter(m => m.datum).sort((a, b) => a.datum.localeCompare(b.datum) || a.id.localeCompare(b.id));
+}
+const esGeplant = (m) => !m.entfallen && !m.gegessen;
+// Freie ID; Nummern mit altem Gegessen-Haken werden nicht wiederverwendet
+function esPlanId(liste, datum, slot) {
+  const belegt = new Set([...liste.map(m => normZelle(m.ID)), ...Object.keys(getGegessen()).map(k => k.slice(k.indexOf('|') + 1))]);
+  let n = 1;
+  while (belegt.has(`${datum}_${slot}_${n}`)) n++;
+  return `${datum}_${slot}_${n}`;
+}
+function esPlanZeile(liste, { datum, slot, rezeptId, freitext, portionen }) {
+  const z = { ID: esPlanId(liste, datum, slot), Datum: datum, Mahlzeit: slot, RezeptID: rezeptId || '', Freitext: rezeptId ? '' : freitext, Portionen: portionen || esStandardPortionen(), Status: 'geplant' };
+  liste.push(z);
+  return z;
+}
+// Plan ändern, abgleichen, Einkauf und Anzeige nachziehen
+function esAenderePlan(aendern) {
+  const liste = esListe('wochenplan');
+  aendern(liste);
+  esSpeichere('wochenplan', liste);
+  aktualisiereEinkaufslisteGegenVorrat();
+  refreshAllViews();
+}
+
+// ── EINHEITEN ZWISCHEN REZEPT UND VORRAT ──────────────────────
+const ES_INTERN = Object.fromEntries(Object.entries(ES_EINHEIT_TEXT).reverse().map(([k, v]) => [v, k])); // "Stück" → "st"
+const esIntern = (e) => { const t = esEinheit(e) || normZelle(e); return t === 'Scheibe' ? 'scheibe' : ES_INTERN[t] || t; };
+// Bedarf in der Basiseinheit des Artikels, sonst in der Rezepteinheit
+function esBedarfVon(artikel, menge, einheit) {
+  const b = esInArtikelBasis(artikel, menge, einheit);
+  return b !== null ? { menge: b, einheit: esIntern(artikel.Basiseinheit) } : inBasis(menge, esIntern(einheit));
+}
+// Vorratsmenge in "einheit" (g/ml/st/…), null = nicht vergleichbar
+function esVorratIn(artikel, v, einheit) {
+  if (v.menge === null || v.menge === undefined) return null;
+  if (einheit === esIntern(artikel.Basiseinheit)) {
+    const m = esInArtikelBasis(artikel, v.menge, v.einheit);
+    if (m !== null) return m;
+  }
+  return rechneUm(v.menge, v.einheit, einheit);
+}
+function esVorratSumme(artikelId, einheit) {
+  const a = esListe('artikel').find(x => x.ID === artikelId);
+  return a ? runde3(esVorratZuArtikel(a).reduce((s, v) => s + (esVorratIn(a, v, einheit) || 0), 0)) : 0;
+}
+// Zieht eine Zutat genau einmal ab. false = vorhanden, aber nicht umrechenbar
+function esVerbrauche(artikel, menge, einheit) {
+  const b = esBedarfVon(artikel, menge, einheit), name = normZelle(artikel.Name);
+  if (name.toLowerCase().includes('brot')) { verbraucheAusVorrat(name, menge, esIntern(einheit) || 'scheibe'); return true; }
+  const positionen = esVorratZuArtikel(artikel);
+  let rest = b.menge, vergleichbar = !positionen.length;
+  // je Vorratsname und Einheitenart; verbraucheAusVorrat() wählt darin nach MHD
+  const gruppen = new Map();
+  positionen.forEach(v => {
+    const da = esVorratIn(artikel, v, b.einheit);
+    if (da === null || !(da > 0)) return;
+    const eigen = inBasis(v.menge, v.einheit), k = normKey(v.title) + '|' + eigen.einheit;
+    const g = gruppen.get(k) || { titel: v.title, einheit: eigen.einheit, da: 0, eigen: 0 };
+    g.da += da; g.eigen += eigen.menge;
+    gruppen.set(k, g);
+  });
+  gruppen.forEach(g => {
+    vergleichbar = true;
+    const nimm = Math.min(rest, g.da);
+    if (nimm > 0) verbraucheAusVorrat(g.titel, runde3(g.eigen * nimm / g.da), g.einheit);
+    rest = runde3(rest - nimm);
+  });
+  return vergleichbar;
+}
+
+// ── SPIEGELN: laufende Woche + Bedarf ─────────────────────────
+function esZutatenKarte() { // RezeptID → [{ artikel, menge, einheit }]
+  const artikel = {}, karte = {};
+  esListe('artikel').forEach(a => { artikel[a.ID] = a; });
+  esListe('zutaten').forEach(z => {
+    if (!artikel[z.ArtikelID]) return;
+    (karte[z.RezeptID] = karte[z.RezeptID] || []).push({ artikel: artikel[z.ArtikelID], menge: normZelle(z.Menge) === '' ? null : Number(z.Menge), einheit: normZelle(z.Einheit) });
+  });
+  return karte;
+}
+function esZutatenFuer(m, karte) { // auf geplante Portionen umgerechnet
+  const f = m.rezept ? m.portionen / (Number(m.rezept.Basisportionen) || ES_STANDARD_PORTIONEN) : 0;
+  return m.rezept ? (karte[m.rezept.ID] || []).map(z => ({ ...z, menge: z.menge === null ? null : runde3(z.menge * f) })) : [];
+}
+function esAlsEintrag(m, karte) {
+  let tags = m.rezept ? esTeile(m.rezept.Tags) : m.eis ? ['Tiefgefroren'] : [], kuehltrucheId = null;
+  if (!m.rezept) { // Reste/Gefriergut am Namen erkennen
+    const pos = vorratPositionenFuer(m.titel).find(v => (v.menge === null || v.menge === undefined || v.menge > 0) && (v.istRest || istGefrierschrank(v.lagerort)));
+    if (pos) { kuehltrucheId = pos.id; if (!tags.length) tags = [pos.istRest ? 'Reste' : 'Gefriergut']; }
+  }
+  return { id: m.id, title: m.titel, tags, kuehltrucheId, source: 'app',
+    zutaten: esZutatenFuer(m, karte).map(z => ({ title: normZelle(z.artikel.Name), menge: z.menge, einheit: z.menge === null ? null : esIntern(z.einheit) })) };
+}
+function esBedarfListe(plan, karte) {
+  const bis = datumPlusTage(esMontag(1), 6), liste = [];
+  plan.filter(m => esGeplant(m) && m.datum >= today() && m.datum <= bis).forEach(m => esZutatenFuer(m, karte).forEach(z => {
+    const ohneMenge = z.menge === null || esEinheit(z.einheit) === 'Prise';
+    if (ohneMenge && esVorratZuArtikel(z.artikel).length) return; // nach Geschmack: nur Vorhandensein zählt
+    const b = ohneMenge ? { menge: null, einheit: null } : esBedarfVon(z.artikel, z.menge, z.einheit);
+    liste.push({ title: normZelle(z.artikel.Name), ...b, source: 'rezept', artikelId: z.artikel.ID,
+      herkunft: [{ gericht: m.titel, tag: '', datum: m.datum, entryId: m.id, ...b }] });
+  }));
+  const mitMenge = new Set(liste.filter(x => x.menge !== null).map(x => x.artikelId));
+  return liste.filter(x => x.menge !== null || !mitMenge.has(x.artikelId));
+}
+function esSpiegele() {
+  if (!esQuelleApp()) return;
+  const plan = esPlan(), karte = esZutatenKarte(), woche = {};
+  GEGESSEN_TAGE.forEach((tag, i) => {
+    const datum = datumPlusTage(esMontag(), i);
+    woche[tag] = { Frühstück: [], Mittag: [], Abend: [], sonstige: [] };
+    plan.filter(m => m.datum === datum && !m.entfallen).forEach(m => woche[tag][m.slot].push(esAlsEintrag(m, karte)));
+  });
+  save('essenWoche', woche);
+  LS.set('ff_wochenbedarf_cache', esBedarfListe(plan, karte));
+}
+// Mahlzeiten eines Datums für Brot-Prognose, Auftauen und Puffer
+function esEintraegeAm(datum) {
+  const karte = esZutatenKarte();
+  return esPlan().filter(m => m.datum === datum && esGeplant(m)).map(m => ({ slot: m.slot, entry: esAlsEintrag(m, karte) }));
+}
+
+// ── QUELLE UMSCHALTEN ─────────────────────────────────────────
+// Wechsel erkennen (auch wenn ihn ein anderes Gerät ausgelöst hat). Der
+// Trello-Stand wird aufgehoben und beim Zurückschalten wiederhergestellt.
+function esPruefeQuelle() {
+  const jetzt = esQuelleApp() ? 'App' : 'Trello';
+  if (LS.get('ff_es_quelle', 'Trello') === jetzt) return;
+  LS.set('ff_es_quelle', jetzt);
+  if (jetzt === 'App') {
+    LS.set('ff_es_trello_stand', { woche: state.essenWoche, bedarf: LS.get('ff_wochenbedarf_cache', []) });
+  } else {
+    const alt = LS.get('ff_es_trello_stand', null);
+    save('essenWoche', alt?.woche || {});
+    LS.set('ff_wochenbedarf_cache', alt?.bedarf || []);
+    localStorage.removeItem('ff_es_trello_stand');
+  }
+  ffLog('info', 'es_wochenplan', `Wochenplan-Quelle: ${jetzt}`);
+  aktualisiereEinkaufslisteGegenVorrat();
+  refreshAllViews();
+  if (jetzt === 'Trello' && getTrelloCreds()?.boardId) syncTrello().then(refreshAllViews);
+}
+let _esUmschaltenLaeuft = false;
+async function esWechsleQuelle() {
+  if (_esUmschaltenLaeuft) return;
+  if (esQuelleApp()) {
+    if (!confirm('Wochenplan wieder aus Trello lesen?\n\nGilt für alle Geräte. Der Plan in der App bleibt gespeichert, zählt dann aber nicht mehr für den Einkauf.')) return;
+    sdSetzeKonfig({ EssenQuelle: 'Trello' });
+    esPruefeQuelle();
+    return;
+  }
+  _esUmschaltenLaeuft = true;
+  try {
+    showToast('Gleiche ab…');
+    if (!(await stelleGoogleTokenSicher()) || !(await synchronisiereEssen())) { showToast('Umstellen braucht eine Verbindung zu Google. Bitte später erneut versuchen.', 6000); return; }
+    const heute = today(), rezepte = esAktive('rezepte'), schon = new Set(esPlan().map(m => `${m.datum}|${m.slot}|${normKey(m.titel)}`));
+    const mahlzeiten = [], neue = new Map();
+    GEGESSEN_TAGE.forEach(tag => {
+      const datum = datumVonWochentag(tag);
+      if (datum < heute) return;
+      ['Frühstück', 'Mittag', 'Abend', 'sonstige'].forEach(s => (Array.isArray(state.essenWoche?.[tag]?.[s]) ? state.essenWoche[tag][s] : []).forEach(e => {
+        const slot = s === 'sonstige' ? 'Abend' : s, titel = normZelle(e.title);
+        if (!titel || istGegessen(tag, s, e) || schon.has(`${datum}|${slot}|${normKey(titel)}`)) return;
+        const eis = (e.tags || []).some(t => /^(tiefgefroren|gefriergut)$/i.test(String(t))) || istTiefkuehlEintrag(e);
+        const rezept = !eis && !e.kuehltrucheId && rezepte.find(r => normKey(normZelle(r.Titel)) === normKey(titel));
+        const ausKarte = !rezept && !eis && !e.kuehltrucheId && e.zutaten?.length;
+        if (ausKarte && !neue.has(normKey(titel))) neue.set(normKey(titel), { titel, slots: new Set(), tags: e.tags || [], zutaten: e.zutaten });
+        if (ausKarte) neue.get(normKey(titel)).slots.add(slot);
+        mahlzeiten.push({ datum, slot, titel, rezeptId: rezept ? rezept.ID : null, ausKarte, freitext: (eis ? ES_EIS : '') + titel });
+      }));
+    });
+    const text = 'Wochenplan ab jetzt in der App führen?\n\nGilt für alle Geräte. Trello zählt dann nicht mehr für Plan und Einkauf, dort wird nichts geändert.'
+      + (mahlzeiten.length ? `\n\n${mahlzeiten.length} Mahlzeit(en) ab heute werden aus Trello übernommen.` : '')
+      + (neue.size ? `\n\nDafür werden Rezepte angelegt (für ${esStandardPortionen()} Portionen):\n${[...neue.values()].map(n => '• ' + n.titel).join('\n')}` : '');
+    if (!confirm(text)) return;
+    if (neue.size) {
+      const alleRezepte = esListe('rezepte'), artikel = esListe('artikel'), zutaten = esListe('zutaten'), namen = esVorratNamen();
+      neue.forEach(n => {
+        n.id = sdNeueId('rz_');
+        alleRezepte.push({ ID: n.id, Titel: n.titel, Basisportionen: esStandardPortionen(), Mahlzeit: [...n.slots].join(', '), Tags: n.tags.join(', '), Werkzeug: '', DauerMin: '',
+          Zubereitung: '', Quelle: 'Trello-Wochenplan', BildLink: '', TrelloID: '', Aktiv: 'TRUE' });
+        n.zutaten.forEach((z, i) => {
+          const einheit = z.menge === null ? '' : esEinheit(z.einheit || '') || normZelle(z.einheit) || 'Stück';
+          zutaten.push({ ID: sdNeueId('zt_'), RezeptID: n.id, ArtikelID: esArtikelSichern(artikel, { name: normZelle(z.title), einheit }, namen).ID, Menge: z.menge ?? '', Einheit: einheit, Hinweis: '', Sortierung: i + 1 });
+        });
+      });
+      esSpeichere('artikel', artikel);
+      esSpeichere('rezepte', alleRezepte);
+      esSpeichere('zutaten', zutaten);
+    }
+    if (mahlzeiten.length) {
+      const liste = esListe('wochenplan');
+      mahlzeiten.forEach(m => esPlanZeile(liste, { ...m, rezeptId: m.ausKarte ? neue.get(normKey(m.titel)).id : m.rezeptId }));
+      esSpeichere('wochenplan', liste);
+    }
+    sdSetzeKonfig({ EssenQuelle: 'App' });
+    esPruefeQuelle();
+    showToast('Wochenplan läuft jetzt in der App ✓', 4000);
+    switchView('essen');
+  } finally { _esUmschaltenLaeuft = false; }
+}
+
+// ── WOCHENANSICHT ─────────────────────────────────────────────
+let _esWoche = 0; // 0 = laufende, 1 = nächste Woche
+function renderEssenKopf() { // läuft für beide Quellen
+  const app = esQuelleApp();
+  document.getElementById('esWocheNav').style.display = app ? '' : 'none';
+  document.getElementById('essenKWHeader').style.display = app ? 'none' : '';
+  document.getElementById('esVorwocheBtn').style.display = app ? '' : 'none';
+  document.getElementById('vorschlagBtn').textContent = app ? '✨ Vorschläge' : '✨ Vorschläge erstellen';
+  const angebot = document.getElementById('esUmstellen');
+  angebot.style.display = !app && essenSheetId() ? '' : 'none';
+  if (!app) document.getElementById('esOffene').innerHTML = '';
+}
+function renderEssenWocheApp() {
+  const plan = esPlan(), heute = today(), montag = esMontag(_esWoche);
+  const { kw } = getISOWeekInfo(new Date(montag + 'T12:00:00'));
+  document.getElementById('esWocheText').textContent = `${_esWoche ? 'Nächste' : 'Diese'} Woche · KW ${kw}`;
+  document.getElementById('esWocheZurueck').disabled = _esWoche === 0;
+  document.getElementById('esWocheVor').disabled = _esWoche === 1;
+  const vBtn = document.getElementById('vorschlagBtn');
+  vBtn.disabled = !esAktive('rezepte').length;
+  vBtn.onclick = esOeffneVorschlaege;
+
+  // Vergangene, nicht abgehakte Mahlzeiten: reservieren nichts, werden erfragt
+  const offen = plan.filter(m => esGeplant(m) && m.datum < heute && m.datum >= datumPlusTage(heute, -ES_OFFEN_TAGE));
+  document.getElementById('esOffene').innerHTML = offen.length ? `<div class="card"><div class="card-label">Gegessen oder entfallen? (${offen.length})</div>
+    ${offen.map(m => `<div class="es-pruef"><div class="sd-zeile-haupt">${escHtml(m.titel)}</div><div class="sd-zeile-neben">${escHtml(esKurzTag(m.datum))} · ${m.slot}</div>
+      <div class="es-pruef-btns"><button type="button" class="vorschlag-chip" data-gegessen="${escHtml(m.id)}">✓ Gegessen</button><button type="button" class="vorschlag-chip" data-entfallen="${escHtml(m.id)}">Entfallen</button></div></div>`).join('')}</div>` : '';
+
+  document.getElementById('essenWoche').innerHTML = GEGESSEN_TAGE.map((_, i) => {
+    const datum = datumPlusTage(montag, i), amTag = plan.filter(m => m.datum === datum), istHeute = datum === heute;
+    const zeilen = ES_SLOTS.flatMap(([slot, icon]) => amTag.filter(m => m.slot === slot).map(m => `<div class="essen-mahlzeit-row es-mahl ${m.entfallen ? 'entfallen' : ''}">
+        <span class="essen-mahlzeit-icon">${icon}</span>
+        <button type="button" class="es-mahl-titel" data-mahl="${escHtml(m.id)}">${m.eis ? ES_EIS : ''}${escHtml(m.titel)}<span class="sd-zeile-neben es-block">${m.entfallen ? 'entfallen' : m.rezept ? `${m.portionen} Portion${m.portionen === 1 ? '' : 'en'}` : 'ohne Rezept'}</span></button>
+        ${m.gegessen ? '<span class="gegessen-erledigt">✓✓</span>' : !m.entfallen && datum <= heute ? `<button type="button" class="gegessen-btn" data-gegessen="${escHtml(m.id)}" title="Als gegessen markieren" aria-label="${escHtml(m.titel)} als gegessen markieren">✓</button>` : ''}</div>`)).join('');
+    const abendOffen = !amTag.some(m => m.slot === 'Abend' && !m.entfallen);
+    const plus = datum < heute ? '' : `<div class="es-plus">${ES_SLOTS.map(([slot]) => `<button type="button" class="vorschlag-chip ${slot === 'Abend' && abendOffen ? 'es-offen' : ''}" data-plus="${datum}|${slot}">+ ${slot}</button>`).join('')}</div>`;
+    return `<div class="essen-tag-card" style="${istHeute ? 'border-left:3px solid var(--green);' : ''}">
+      <div class="essen-tag-name" style="${istHeute ? 'color:var(--green);font-weight:800;' : ''}">${formatDayLabel(new Date(datum + 'T12:00:00'))}${istHeute ? ' · Heute' : ''}</div>
+      ${zeilen || (datum < heute ? '<div class="sd-zeile-neben">Nichts geplant</div>' : '')}${plus}</div>`;
+  }).join('');
+
+  const ansicht = document.getElementById('view-essen');
+  ansicht.querySelectorAll('[data-gegessen]').forEach(b => { b.onclick = () => esHakeAb(b.dataset.gegessen); });
+  ansicht.querySelectorAll('[data-entfallen]').forEach(b => { b.onclick = () => esSetzeStatus(b.dataset.entfallen, 'entfallen'); });
+  ansicht.querySelectorAll('[data-mahl]').forEach(b => { b.onclick = () => esOeffneMahl(b.dataset.mahl); });
+  ansicht.querySelectorAll('[data-plus]').forEach(b => { b.onclick = () => { const [datum, slot] = b.dataset.plus.split('|'); esOeffneWahl({ datum, slot }); }; });
+}
+function esSetzeStatus(id, status) {
+  esAenderePlan(liste => { const z = liste.find(m => m.ID === id); if (z) z.Status = status; });
+}
+function esZeigeWoche(w) { _esWoche = Math.max(0, Math.min(1, w)); renderEssenView(); }
+
+// Startseite: ab Mittwoch an die Folgewoche erinnern
+function renderNaechsteWoche() {
+  const el = document.getElementById('essenNaechste');
+  const wochentag = (new Date(today() + 'T12:00:00').getDay() + 6) % 7; // Mo = 0
+  let offen = 0;
+  if (esQuelleApp() && wochentag >= 2) {
+    const abende = new Set(esPlan().filter(m => !m.entfallen && m.slot === 'Abend').map(m => m.datum));
+    for (let i = 0; i < 7; i++) if (!abende.has(datumPlusTage(esMontag(1), i))) offen++;
+  }
+  el.style.display = offen ? '' : 'none';
+  el.textContent = `Nächste Woche: ${offen} von 7 Abendessen offen ›`;
+  el.onclick = () => { _esWoche = 1; switchView('essen'); };
+}
+
+// ── GEGESSEN ──────────────────────────────────────────────────
+// Zieht die geplanten Portionen genau einmal ab. Vorher wird im Sheet
+// nachgesehen, ob ein anderes Gerät schon abgehakt hat.
+const _esHaktAb = new Set();
+async function esHakeAb(id) {
+  if (_esHaktAb.has(id)) return;
+  _esHaktAb.add(id);
+  try {
+    await ladeGegessenVonSheets().catch(() => {});
+    const m = esPlan().find(x => x.id === id);
+    if (!m) { showToast('Diese Mahlzeit steht nicht mehr im Plan.'); return; }
+    if (m.gegessen) { showToast('Schon als gegessen markiert – nichts abgezogen.', 4000); return; }
+    const nurMarkieren = m.datum < today()
+      && !confirm(`„${m.titel}“ (${esKurzTag(m.datum)}) nachträglich abhaken.\n\nOK = Vorrat abziehen\nAbbrechen = nur als gegessen markieren (Vorrat bleibt unverändert)`);
+    const karte = esZutatenKarte(), zutaten = esZutatenFuer(m, karte), eintrag = esAlsEintrag(m, karte);
+    merkeGegessen(`${m.datum}|${m.id}`, m.titel); // zuerst merken, dann abziehen
+    if (nurMarkieren) { showToast('Als gegessen markiert – Vorrat unverändert ✓'); return; }
+    let meldung = 'Als gegessen markiert ✓';
+    if (zutaten.length) {
+      const unklar = zutaten.filter(z => z.menge !== null && esEinheit(z.einheit) !== 'Prise' && !esVerbrauche(z.artikel, z.menge, z.einheit));
+      if (unklar.length) meldung = `Gegessen ✓ – bitte im Vorrat selbst anpassen: ${unklar.map(z => normZelle(z.artikel.Name)).join(', ')} (Einheit nicht umrechenbar)`;
+    } else {
+      const erg = entnehmeGerichtAusVorrat(eintrag);
+      if (erg.geaendert || m.eis) meldung = erg.meldung;
+    }
+    schreibeVorratZuSheets();
+    renderBrotvorrat();
+    showToast(meldung, meldung.length > 30 ? 6000 : undefined);
+  } catch (err) {
+    ffLog('fehler', 'es_wochenplan', `Gegessen: ${err.message}`);
+    showToast('Fehler: ' + err.message, 6000);
+  } finally {
+    _esHaktAb.delete(id);
+    aktualisiereEinkaufslisteGegenVorrat();
+    refreshAllViews();
+  }
+}
+
+// ── MAHLZEIT PLANEN / BEARBEITEN ──────────────────────────────
+let _esMahl = null; // { id?, rezeptId, datum, slot, portionen }
+function esOeffneMahl(id) {
+  const m = esPlan().find(x => x.id === id);
+  if (!m) return;
+  _esMahl = { id, rezeptId: m.rezept?.ID, titel: m.titel, datum: m.datum, slot: m.slot, portionen: m.portionen, fest: m.gegessen, entfallen: m.entfallen };
+  renderEsMahl();
+}
+function esPlaneRezept(rezeptId) { // aus dem Rezeptdetail
+  const r = esListe('rezepte').find(x => x.ID === rezeptId);
+  const plan = esPlan().filter(m => !m.entfallen), slot = ES_SLOTS.map(([s]) => s).filter(s => esTeile(r.Mahlzeit).includes(s)).pop() || 'Abend';
+  let datum = today();
+  for (let i = 0; i < 14; i++) { const d = datumPlusTage(today(), i); if (d <= datumPlusTage(esMontag(1), 6) && !plan.some(m => m.datum === d && m.slot === slot)) { datum = d; break; } }
+  _esMahl = { rezeptId, titel: normZelle(r.Titel), datum, slot, portionen: _esPortionen === (Number(r.Basisportionen) || ES_STANDARD_PORTIONEN) ? esStandardPortionen() : _esPortionen };
+  document.getElementById('esRezeptModal').classList.remove('open');
+  renderEsMahl();
+}
+function renderEsMahl() {
+  const m = _esMahl, tage = [];
+  for (let d = today(); d <= datumPlusTage(esMontag(1), 6); d = datumPlusTage(d, 1)) tage.push(d);
+  if (!tage.includes(m.datum)) tage.unshift(m.datum);
+  document.getElementById('esMahlTitel').textContent = m.titel;
+  document.getElementById('esMahlInhalt').innerHTML = m.fest ? `<p class="sd-text">${escHtml(esKurzTag(m.datum))} · ${m.slot} · schon gegessen ✓</p>${m.rezeptId ? '<button type="button" class="sd-mini-btn" id="emRezept">Rezept ansehen ›</button>' : ''}` : `
+    <div class="modal-grid2">
+      <div><label class="modal-label" for="emDatum">Tag</label><select class="modal-input" id="emDatum">${tage.map(d => `<option value="${d}" ${d === m.datum ? 'selected' : ''}>${escHtml(esKurzTag(d))}</option>`).join('')}</select></div>
+      <div><label class="modal-label" for="emSlot">Mahlzeit</label><select class="modal-input" id="emSlot">${ES_SLOTS.map(([s]) => `<option ${s === m.slot ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+    </div>
+    ${m.rezeptId ? `<div class="es-portionen"><button type="button" class="es-rund" id="emMinus" aria-label="Eine Portion weniger">−</button>
+      <span><b id="emZahl">${m.portionen}</b> Portionen</span><button type="button" class="es-rund" id="emPlus" aria-label="Eine Portion mehr">+</button></div>` : ''}
+    ${m.id ? `<div class="es-pruef-btns">${m.rezeptId ? '<button type="button" class="vorschlag-chip" id="emRezept">Rezept ansehen</button>' : ''}
+      <button type="button" class="vorschlag-chip" id="emAnderes">Anderes Gericht</button>
+      <button type="button" class="vorschlag-chip" id="emStatus">${m.entfallen ? 'Wieder einplanen' : 'Entfällt'}</button>
+      <button type="button" class="vorschlag-chip" id="emWeg">Aus Plan entfernen</button></div>` : ''}`;
+  document.getElementById('esMahlSpeichern').style.display = m.fest ? 'none' : '';
+  document.getElementById('esMahlSpeichern').textContent = m.id ? 'Speichern' : 'Einplanen';
+  const zu = () => document.getElementById('esMahlModal').classList.remove('open');
+  const an = (id, f) => { const e = document.getElementById(id); if (e) e.onclick = f; };
+  const port = (d) => () => { m.portionen = Math.min(50, Math.max(1, m.portionen + d)); document.getElementById('emZahl').textContent = m.portionen; };
+  an('emMinus', port(-1)); an('emPlus', port(1));
+  an('emRezept', () => { zu(); zeigeEsRezept(m.rezeptId); if (m.portionen >= 1) { _esPortionen = m.portionen; renderEsRezeptDetail(); } });
+  an('emAnderes', () => { zu(); esOeffneWahl({ id: m.id, datum: m.datum, slot: m.slot }); });
+  an('emStatus', () => { zu(); esSetzeStatus(m.id, m.entfallen ? 'geplant' : 'entfallen'); });
+  an('emWeg', () => { if (!confirm(`„${m.titel}“ aus dem Plan entfernen?`)) return; zu(); esAenderePlan(liste => { const i = liste.findIndex(x => x.ID === m.id); if (i >= 0) liste.splice(i, 1); }); });
+  document.getElementById('esMahlModal').classList.add('open');
+}
+function speichereEsMahl() {
+  const m = _esMahl, datum = document.getElementById('emDatum').value, slot = document.getElementById('emSlot').value;
+  document.getElementById('esMahlModal').classList.remove('open');
+  esAenderePlan(liste => {
+    if (!m.id) { esPlanZeile(liste, { datum, slot, rezeptId: m.rezeptId, portionen: m.portionen }); return; }
+    const z = liste.find(x => x.ID === m.id);
+    if (z) Object.assign(z, { Datum: datum, Mahlzeit: slot }, m.rezeptId ? { Portionen: m.portionen } : {});
+  });
+  showToast(m.id ? 'Gespeichert ✓' : `Eingeplant für ${esKurzTag(datum)} ✓`);
+}
+
+// Gericht wählen: Suche, Reste/Gefriergut, Freitext
+let _esWahl = null; // { datum, slot, id? }
+function esOeffneWahl(ziel) {
+  _esWahl = ziel;
+  document.getElementById('esWahlTitel').textContent = `${esKurzTag(ziel.datum)} · ${ziel.slot}`;
+  document.getElementById('esWahlSuche').value = '';
+  renderEsWahl();
+  document.getElementById('esWahlModal').classList.add('open');
+  document.querySelector('#esWahlModal .modal-box').scrollTop = 0;
+}
+// zuletzt gegessen oder ab heute geplant (Rezept-Titel → Datum)
+function esZuletztOderGeplant() {
+  const map = esZuletztGegessen();
+  esPlan().filter(m => esGeplant(m) && m.datum >= today()).forEach(m => { const k = normKey(m.titel); if (!map[k] || m.datum > map[k]) map[k] = m.datum; });
+  return map;
+}
+function esWannOderGeplant(titel, datum) {
+  return datum >= today() && esZuletztGegessen()[normKey(titel)] !== datum ? `geplant ${esKurzTag(datum)}` : esWannText(datum);
+}
+function renderEsWahl() {
+  const eingabe = document.getElementById('esWahlSuche').value.trim(), suche = suchKey(eingabe), { slot } = _esWahl;
+  const wann = esZuletztOderGeplant(), datumVon = (r) => wann[normKey(normZelle(r.Titel))] || '';
+  const passt = (r) => !normZelle(r.Mahlzeit) || esTeile(r.Mahlzeit).includes(slot);
+  const rezepte = esAktive('rezepte').filter(r => (suche ? suchKey(`${r.Titel} ${r.Tags}`).includes(suche) : passt(r)))
+    .sort((a, b) => passt(b) - passt(a) || datumVon(a).localeCompare(datumVon(b)) || normZelle(a.Titel).localeCompare(normZelle(b.Titel), 'de'));
+  const geplant = new Set(esPlan().filter(esGeplant).map(m => normKey(m.titel)));
+  const reste = slot === 'Frühstück' ? [] : schnelleEssenOptionen().filter(({ v }) => !geplant.has(normKey(v.title)) && (!suche || suchKey(v.title).includes(suche))).slice(0, 6);
+  const zeile = (attr, titel, neben) => `<button type="button" class="sd-zeile" ${attr}><span class="sd-zeile-text"><span class="sd-zeile-haupt">${escHtml(titel)}</span><span class="sd-zeile-neben">${escHtml(neben)}</span></span></button>`;
+  const liste = document.getElementById('esWahlListe');
+  liste.innerHTML = (eingabe ? zeile('data-frei="1"', `„${eingabe}“ als Freitext`, 'ohne Rezept, erzeugt keinen Einkauf') : '')
+    + reste.map(({ v, art }, i) => zeile(`data-rest="${i}"`, (art === 'Gefriergut' ? ES_EIS : '🥡 ') + v.title, art)).join('')
+    + rezepte.map(r => zeile(`data-rezept="${escHtml(r.ID)}"`, r.Titel, [normZelle(r.Tags), esWannOderGeplant(normZelle(r.Titel), datumVon(r))].filter(Boolean).join(' · '))).join('')
+    || '<div class="sync-leer">Keine passenden Rezepte. Oben suchen oder Freitext eintippen.</div>';
+  liste.querySelectorAll('.sd-zeile').forEach(b => { b.onclick = () => {
+    if (b.dataset.rezept) esWaehle({ rezeptId: b.dataset.rezept });
+    else if (b.dataset.rest) { const { v, art } = reste[+b.dataset.rest]; esWaehle({ freitext: (art === 'Gefriergut' ? ES_EIS : '') + v.title }); }
+    else esWaehle({ freitext: eingabe.slice(0, 120) });
+  }; });
+}
+function esWaehle(gericht) {
+  const { id, datum, slot } = _esWahl;
+  document.getElementById('esWahlModal').classList.remove('open');
+  esAenderePlan(liste => {
+    const z = id && liste.find(m => m.ID === id);
+    if (z) Object.assign(z, { RezeptID: gericht.rezeptId || '', Freitext: gericht.rezeptId ? '' : gericht.freitext, Status: 'geplant' });
+    else esPlanZeile(liste, { datum, slot, ...gericht });
+  });
+}
+
+// ── VORSCHLÄGE + VORWOCHE ─────────────────────────────────────
+// Gleiche Regeln wie bisher (buildWochenvorschlag), nur mit den Rezepten
+// der App. Belegte Abende werden nie überschrieben.
+let _esVorschlag = null;
+function esVorschlagsPool() {
+  const wann = esZuletztOderGeplant(), karte = esZutatenKarte();
+  return esAktive('rezepte').filter(r => !normZelle(r.Mahlzeit) || esTeile(r.Mahlzeit).includes('Abend')).map(r => ({
+    id: r.ID, title: normZelle(r.Titel), tags: esTeile(r.Tags), werkzeug: normZelle(r.Werkzeug).toLowerCase() || null, lastEaten: wann[normKey(normZelle(r.Titel))] || null,
+    zutaten: (karte[r.ID] || []).flatMap(z => [normZelle(z.artikel.Name), ...esSynonyme(z.artikel)].map(title => ({ title }))),
+  }));
+}
+function esOeffneVorschlaege() {
+  const plan = esPlan().filter(m => !m.entfallen), montag = esMontag(_esWoche), sonntag = datumPlusTage(montag, 6);
+  const offen = GEGESSEN_TAGE.filter((_, i) => { const d = datumPlusTage(montag, i); return d >= today() && !plan.some(m => m.datum === d && m.slot === 'Abend'); });
+  if (!offen.length) { showToast('In dieser Woche sind alle Abendessen geplant.'); return; }
+  const pool = esVorschlagsPool();
+  const vergeben = plan.filter(m => (m.datum >= montag && m.datum <= sonntag) || (!m.rezept && esGeplant(m))).map(m => m.titel);
+  // Feste Tage (Freitag = Fisch) zuerst, sonst wäre das passende Rezept evtl. schon vergeben
+  const regeln = getWochenregeln(), fest = offen.filter(t => regeln[t]?.fixLabel);
+  const v = buildWochenvorschlag(pool, vergeben, fest);
+  Object.assign(v, buildWochenvorschlag(pool, [...vergeben, ...Object.values(v).filter(Boolean).map(g => g.title)], offen.filter(t => !fest.includes(t))));
+  _esVorschlag = { pool, vergeben, zeilen: offen.map(tag => ({ tag, datum: datumPlusTage(montag, GEGESSEN_TAGE.indexOf(tag)), g: v[tag], an: !!v[tag], gezeigt: v[tag] ? [v[tag].title] : [] })) };
+  document.getElementById('vorschlagTitel').textContent = `Vorschläge für ${_esWoche ? 'nächste' : 'diese'} Woche`;
+  renderEsVorschlaege();
+  document.getElementById('vorschlagModal').classList.add('open');
+}
+function renderEsVorschlaege() {
+  const { pool, zeilen, vergeben } = _esVorschlag, regeln = getWochenregeln();
+  const liste = document.getElementById('vorschlagListe');
+  liste.innerHTML = zeilen.map((z, i) => {
+    const r = pool.find(p => p.id === z.g?.poolId);
+    return `<div class="es-vor"><input type="checkbox" id="esVor${i}" data-i="${i}" ${z.an ? 'checked' : ''} ${z.g ? '' : 'disabled'}>
+      <label for="esVor${i}"><span class="sd-zeile-neben">${escHtml(esKurzTag(z.datum))}${regeln[z.tag]?.fixLabel ? ' · 📌 ' + escHtml(regeln[z.tag].fixLabel) : ''}</span>
+      <span class="sd-zeile-haupt es-block">${escHtml(z.g?.title || 'Kein Vorschlag')}</span>
+      <span class="sd-zeile-neben">${escHtml([...(z.g?.tags || []), r ? esWannOderGeplant(r.title, r.lastEaten || '') : ''].filter(Boolean).join(' · '))}</span></label>
+      <button type="button" class="es-rund klein" data-neu="${i}" aria-label="Anderer Vorschlag für ${z.tag}">↻</button></div>`;
+  }).join('');
+  liste.querySelectorAll('input').forEach(c => { c.onchange = () => { zeilen[+c.dataset.i].an = c.checked; }; });
+  liste.querySelectorAll('[data-neu]').forEach(b => { b.onclick = () => {
+    const z = zeilen[+b.dataset.neu], regel = regeln[z.tag], belegt = [...vergeben, ...zeilen.map(x => x.g?.title).filter(Boolean)];
+    const frei = () => { const alle = sortedPool([...pool], [...belegt, ...z.gezeigt]); return regel?.fixLabel ? alle.filter(g => hasTag(g, regel.fixLabel)) : alle; };
+    let k = frei();
+    if (!k.length) { z.gezeigt = []; k = frei(); } // einmal durch: von vorn
+    if (!k.length) { showToast('Kein weiteres passendes Rezept.'); return; }
+    z.g = { title: k[0].title, tags: k[0].tags, poolId: k[0].id };
+    z.gezeigt.push(k[0].title);
+    z.an = true;
+    renderEsVorschlaege();
+  }; });
+}
+function esUebernehmeVorschlaege() {
+  const wahl = _esVorschlag.zeilen.filter(z => z.an && z.g);
+  document.getElementById('vorschlagModal').classList.remove('open');
+  _esVorschlag = null;
+  if (!wahl.length) return;
+  esAenderePlan(liste => wahl.forEach(z => esPlanZeile(liste, { datum: z.datum, slot: 'Abend', rezeptId: z.g.poolId, freitext: (z.g.kuehltrucheId ? ES_EIS : '') + z.g.title })));
+  showToast(`${wahl.length} Abendessen geplant ✓`);
+}
+function esKopiereVorwoche() {
+  const plan = esPlan(), montag = esMontag(_esWoche), belegt = new Set(plan.filter(m => !m.entfallen).map(m => m.datum + '|' + m.slot));
+  const kopie = plan.filter(m => m.datum >= datumPlusTage(montag, -7) && m.datum < montag && !m.entfallen && !esAlsEintrag(m, {}).kuehltrucheId && !m.eis && m.titel !== '(Rezept fehlt)')
+    .map(m => ({ datum: datumPlusTage(m.datum, 7), slot: m.slot, rezeptId: m.rezept?.ID, freitext: m.titel, portionen: m.portionen }))
+    .filter(m => m.datum >= today() && !belegt.has(m.datum + '|' + m.slot));
+  if (!kopie.length) { showToast('Nichts zu kopieren: Vorwoche leer oder alles schon belegt.', 4000); return; }
+  if (!confirm(`${kopie.length} Mahlzeit(en) aus der Vorwoche übernehmen?\n\nNur freie Plätze werden gefüllt. Reste und Tiefgefrorenes werden nicht kopiert.`)) return;
+  esAenderePlan(liste => kopie.forEach(m => esPlanZeile(liste, m)));
+  showToast(`${kopie.length} Mahlzeiten kopiert ✓`);
+}
+
+function setupEssenWoche() {
+  const zu = (id) => () => document.getElementById(id).classList.remove('open');
+  document.getElementById('esWocheZurueck').onclick = () => esZeigeWoche(0);
+  document.getElementById('esWocheVor').onclick = () => esZeigeWoche(1);
+  document.getElementById('esVorwocheBtn').onclick = esKopiereVorwoche;
+  document.getElementById('esUmstellenBtn').onclick = esWechsleQuelle;
+  document.getElementById('esMahlAbbrechen').onclick = zu('esMahlModal');
+  document.getElementById('esMahlSpeichern').onclick = speichereEsMahl;
+  document.getElementById('esWahlAbbrechen').onclick = zu('esWahlModal');
+  document.getElementById('esWahlSuche').oninput = renderEsWahl;
+  document.getElementById('esRezeptPlanen').onclick = () => esPlaneRezept(_esRezeptId);
+  const flaeche = document.getElementById('essenWoche');
+  let start = null;
+  flaeche.addEventListener('touchstart', (e) => { start = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+  flaeche.addEventListener('touchend', (e) => {
+    if (!start || !esQuelleApp()) return;
+    const dx = e.changedTouches[0].clientX - start[0], dy = e.changedTouches[0].clientY - start[1];
+    start = null;
+    if (Math.abs(dx) > 60 && Math.abs(dy) < 40) esZeigeWoche(_esWoche + (dx < 0 ? 1 : -1));
+  }, { passive: true });
+  esPruefeQuelle();
+  if (esQuelleApp()) aktualisiereEinkaufslisteGegenVorrat(); // neuer Tag, evtl. neue Woche
+}
+/* ===== ENDE SEKTION: Essen – Wochenplan ===== */
+
+
 // ── TRELLO ────────────────────────────────────────────────────
 const TRELLO_DAY_LISTS = ['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'];
 
@@ -11829,10 +12458,12 @@ function istGegessen(tagName, slot, entry) {
 }
 
 function markiereGegessen(tagName, slot, entry) {
-  const key = gegessenKey(tagName, slot, entry);
+  merkeGegessen(gegessenKey(tagName, slot, entry), entry.title);
+}
+function merkeGegessen(key, titel) {
   const alle = getGegessen();
   alle[key] = {
-    gericht: entry.title,
+    gericht: titel,
     datum: key.split('|')[0],
     person: personInfo(getHauptnutzer()).name,
     am: new Date().toISOString(),
@@ -11968,7 +12599,11 @@ function getAuftauAufgaben() {
     const auftauDatum = datumPlusTage(essensDatum, -AUFTAU_VORLAUF_TAGE);
     if (auftauDatum > heute) return; // noch zu früh
 
-    const plan = state.essenWoche?.[tag] || {};
+    let plan = state.essenWoche?.[tag] || {};
+    if (esQuelleApp()) { // nach Datum, auch über den Wochenwechsel
+      plan = {};
+      esEintraegeAm(essensDatum).forEach(x => (plan[x.slot] = plan[x.slot] || []).push(x.entry));
+    }
     ['Frühstück', 'Mittag', 'Abend', 'sonstige'].forEach(slot => {
       (Array.isArray(plan[slot]) ? plan[slot] : []).forEach(entry => {
         if (!istTiefkuehlEintrag(entry)) return;
@@ -12106,9 +12741,10 @@ function berechneVorratAbgleich(bedarfProZutatMap) {
 
     // Alle Positionen des Artikels zusammen (z.B. 2× Mandeln mit verschiedenem MHD),
     // umgerechnet in die Einheit des Bedarfs (1 kg Vorrat deckt 500 g Bedarf)
-    const vorratMenge = verfuegbareVorratMenge(z.title, z.einheit);
+    const vorratMenge = z.artikelId ? esVorratSumme(z.artikelId, z.einheit) : verfuegbareVorratMenge(z.title, z.einheit);
 
-    const rest = runde3(z.menge - vorratMenge);
+    let rest = runde3(z.menge - vorratMenge);
+    if (z.artikelId && z.einheit === 'st') rest = Math.ceil(rest); // halbe Zwiebeln kauft man nicht
     if (rest > 0) {
       nachVorratAbgleich.push({ ...z, bedarf: z.menge, menge: rest }); // nur die Restmenge einkaufen
     }
@@ -12123,7 +12759,9 @@ function berechneVorratAbgleich(bedarfProZutatMap) {
 // Wird aufgerufen, wenn sich der Vorrat ändert (z.B. "Frisch gebacken"),
 // damit die Liste sofort aktuell ist statt erst beim nächsten Trello-Sync.
 function aktualisiereEinkaufslisteGegenVorrat() {
+  esSpiegele();
   const bedarfListe = LS.get('ff_wochenbedarf_cache', []);
+  if (!bedarfListe.length && esQuelleApp()) save('einkauf', state.einkauf.filter(i => i.source !== 'rezept'));
   if (!bedarfListe.length) { aktualisiereMaterialEinkauf(); return; } // kein Rezeptbedarf, Materialien trotzdem prüfen
 
   const bedarfProZutat = new Map();
@@ -12159,11 +12797,14 @@ function aktualisiereEinkaufslisteGegenVorrat() {
 }
 
 async function syncTrello() {
+  // Wochenplan läuft in der App → Trello erzeugt weder Plan noch Bedarf
+  if (esQuelleApp()) { aktualisiereEinkaufslisteGegenVorrat(); return; }
   const creds = getTrelloCreds();
   if (!creds || !creds.boardId) return;
 
   try {
     const lists = await trelloFetch(`/boards/${creds.boardId}/lists?cards=open&card_fields=name,desc,labels`);
+    if (esQuelleApp()) return; // währenddessen umgestellt
 
     const essenWoche  = { ...state.essenWoche };
     const einkaufNeu  = [];
@@ -12415,12 +13056,12 @@ function getGerichtFuerAblaufendenVorrat(pool, usedTitles) {
   return null;
 }
 
-function buildWochenvorschlag() {
-  const pool      = LS.get('ff_gerichtPool', []);
+// Ohne Parameter wie bisher mit dem Trello-Pool für die ganze Woche; der
+// App-Wochenplan übergibt Rezepte, schon vergebene Titel und die offenen Tage.
+function buildWochenvorschlag(pool = LS.get('ff_gerichtPool', []), vergeben = [], days = ['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag']) {
   const regeln    = getWochenregeln();
-  const days      = ['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'];
   const vorschlag = {};
-  const used      = [];
+  const used      = [...vergeben];
   let letztesWerkzeug = null; // Werkzeug des zuletzt vorgeschlagenen Gerichts
 
   const poolById = {};

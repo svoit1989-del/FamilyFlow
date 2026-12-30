@@ -1,5 +1,14 @@
 # Changelog FamilyFlow
 
+## 1.18.0 – Essen Phase E4: Wochenplan in der App
+- Schalter „Wochenplan aus: Trello / App“ (Essen → Woche oder Familie → Essen), gilt für alle Geräte. Es zählt immer nur eine Quelle für Plan und Einkauf. Beim Umstellen werden die Mahlzeiten ab heute aus Trello übernommen, Trello selbst bleibt unverändert.
+- Zwei Wochen, wischbar. Mahlzeiten aus Rezepten, Resten, Gefriergut oder als Freitext; Portionen, Tag und Mahlzeit änderbar; „Entfällt“; Vorwoche kopieren; „Einplanen“ im Rezept.
+- Vorschläge mit den bisherigen Regeln auf Basis der App-Rezepte, je Tag austauschbar. Belegte Abende werden nie überschrieben.
+- „Gegessen“ zieht die geplanten Portionen genau einmal ab, umgerechnet über den Artikelstamm. Vergangene, nicht abgehakte Mahlzeiten werden erfragt.
+- Einkauf im App-Betrieb: Bedarf aller geplanten Mahlzeiten ab heute bis Ende nächster Woche abzüglich Vorrat.
+- Startseite ab Mittwoch: „Nächste Woche: X von 7 Abendessen offen“. Standardportionen einstellbar.
+- Fix: Gericht- und Artikelnamen werden auf Startseite und Einkaufsliste nur noch als Text ausgegeben.
+
 ## 1.17.1 – Rezept aus freiem Text, Foto oder Screenshot
 - „Rezept einfügen“ nimmt jetzt auch frei getippten oder kopierten Rezepttext an. Das Textfeld steht oben im Fenster und wird nicht mehr von der Tastatur verdeckt.
 - Foto aufnehmen oder Bild wählen: Text wird auf dem Gerät gelesen (Tesseract wie im Posteingang), das Bild wird weder gespeichert noch verschickt.
