@@ -1,5 +1,11 @@
 # Changelog FamilyFlow
 
+## 1.17.0 – Essen Phase E3: Rezepte aus ChatGPT oder Claude übernehmen
+- Essen → Rezepte → „Rezept aus ChatGPT oder Claude einfügen“: Prompt kopieren (mit erlaubten Einheiten, Tags und Artikelnamen), Antwort einfügen, prüfen, Vorschau, speichern.
+- Format `familyflow-rezept-1`, ergänzt um die freiwilligen Felder `werkzeug` und `quelle`. Text und Code-Markierungen um das JSON stören nicht; Fehler werden verständlich gemeldet und nichts wird gespeichert.
+- Unbekannte Zutaten: neu anlegen oder vorhandenem Artikel zuordnen (wird als Synonym gemerkt). Unklare Mengen und Einheiten werden markiert.
+- Fix: „Stk“ wird beim Trello-Import als Einheit „Stück“ erkannt (bisher Teil des Artikelnamens).
+
 ## 1.16.0 – Essen Phase E2: Rezepte und Artikel verwalten
 - Bereich „Essen“ mit den Reitern Woche, Rezepte, Artikel und Prüfliste.
 - Rezepte: Suche (auch nach Zutaten), Filter nach Mahlzeit und Tags, Sortierung „lange nicht gegessen“ (berechnet aus „Gegessen“ und bisherigem Pool über den Titel).

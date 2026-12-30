@@ -1198,6 +1198,11 @@ button { cursor: pointer; border: none; background: none; font: inherit; }
 .es-zutat-zeile .modal-input:last-child { margin-bottom: 0; }
 .es-zutat-oben { display: flex; gap: 6px; margin-bottom: 6px; }
 .es-zutat-oben .modal-input { margin: 0; flex: 1 1 0; min-width: 0; }
+.connect-btn.es-chat-btn { width: 100%; background: #fff; border: 1.5px solid var(--cream-dim); padding: 12px; }
+.es-chat-zutat { display: flex; justify-content: space-between; gap: 10px; font-size: 0.88rem; overflow-wrap: anywhere; }
+.es-chat-zutat .gericht-detail-zutat-menge { flex-shrink: 0; }
+.es-zuordnung { margin: 8px 0 0; }
+.es-hinweise { font-size: 0.8rem; line-height: 1.45; color: var(--status-mid); background: rgba(200,125,42,0.1); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 14px; overflow-wrap: anywhere; }
 .es-details summary { cursor: pointer; font-size: 0.85rem; font-weight: 700; color: var(--green); padding: 6px 0; }
 a.sd-link { display: inline-flex; align-items: center; text-decoration: none; }
 .connect-btn {
@@ -2175,6 +2180,7 @@ select.modal-input { background: #fff; }
         <button class="vorschlag-btn" id="esNeuEintragBtn">+ Rezept</button>
       </div>
       <div id="esReiter" class="filter-chips"></div>
+      <button type="button" class="connect-btn secondary es-chat-btn" id="esChatBtn">✨ Rezept aus ChatGPT oder Claude einfügen</button>
       <div class="sd-werkzeug" id="esWerkzeug">
         <input class="modal-input sd-suche" id="esSuche" type="search" placeholder="Suchen…" autocomplete="off">
         <label class="modal-check sd-inaktiv-check"><input type="checkbox" id="esInaktivZeigen"> <span id="esInaktivLabel">Inaktive zeigen</span></label>
@@ -2219,6 +2225,25 @@ select.modal-input { background: #fff; }
         <div class="modal-actions" style="margin-top:16px;">
           <button class="modal-btn secondary" id="esMaskeAbbrechen">Abbrechen</button>
           <button class="modal-btn primary" id="esMaskeSpeichern">Speichern</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-overlay" id="esChatModal">
+      <div class="modal-box">
+        <div class="modal-title" id="esChatTitel"></div>
+        <div id="esChatEingabe">
+          <p class="sd-text"><b>1.</b> Prompt kopieren und im Chat einfügen: nach der Besprechung eines Rezepts oder zusammen mit einem Foto davon.</p>
+          <button type="button" class="connect-btn" id="esChatKopieren">Prompt kopieren</button>
+          <textarea class="modal-input" id="esChatPromptText" rows="5" readonly style="display:none;margin-top:10px;" aria-label="Prompt"></textarea>
+          <label class="sd-text" for="esChatText" style="display:block;margin-top:16px;"><b>2.</b> Die Antwort aus dem Chat hier einfügen:</label>
+          <textarea class="modal-input" id="esChatText" rows="8" placeholder="Antwort einfügen…" spellcheck="false"></textarea>
+        </div>
+        <div id="esChatFehler" class="sheets-fehler" role="alert" style="display:none;"></div>
+        <div id="esChatVorschau" style="display:none;"></div>
+        <div class="modal-actions" style="margin-top:16px;">
+          <button class="modal-btn secondary" id="esChatZurueck">Schließen</button>
+          <button class="modal-btn primary" id="esChatWeiter">Prüfen</button>
         </div>
       </div>
     </div>
@@ -9010,7 +9035,7 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
 
 // ── FF-CORE: Anbindung von FamilyFlow ─────────────────────────
 ffApp.name = 'FamilyFlow';
-ffApp.version = '1.16.0';
+ffApp.version = '1.17.0';
 ffHooks.googleVerbunden = () => onGoogleConnected();
 ffHooks.statusGeaendert = () => { if (document.getElementById('sheetsStatus')) renderConnections(); };
 ffHooks.offeneNachreichen = () => { if (LS.get('ff_gegessen_offen', []).length) sendeGegessenWarteschlange(); };
@@ -9942,7 +9967,7 @@ async function syncSheets() {
   migriereLagerorte(); // einmalig, S3
 }
 
-/* ===== SEKTION: Essen – Rezepte & Artikel (Phasen E1, E2) ===== */
+/* ===== SEKTION: Essen – Rezepte & Artikel (Phasen E1–E3) ===== */
 // Eigenes Google Sheet "Essen" mit vier Tabs. Die Sheet-ID steht in den
 // Stammdaten (Konfiguration → EssenSheetID) und gilt damit auf allen Geräten.
 // Lokal liegt jeder Tab unter ff_es_<tab> als Liste von Objekten, deren
@@ -10082,7 +10107,7 @@ async function verbindeEssenSheet(id) {
 // ── KARTENTEXT ZERLEGEN ───────────────────────────────────────
 // Eigene Zerlegung für den Import; parseZutat() bleibt für den laufenden
 // Trello-Sync unverändert.
-const ES_EINHEIT_TEXT = { g: 'g', kg: 'kg', ml: 'ml', l: 'l', tl: 'TL', el: 'EL', st: 'Stück', pck: 'Packung', prise: 'Prise', bund: 'Bund', scheib: 'Scheibe', scheibe: 'Scheibe', portion: 'Portion' };
+const ES_EINHEIT_TEXT = { g: 'g', kg: 'kg', ml: 'ml', l: 'l', tl: 'TL', el: 'EL', st: 'Stück', stk: 'Stück', pck: 'Packung', prise: 'Prise', bund: 'Bund', scheib: 'Scheibe', scheibe: 'Scheibe', portion: 'Portion' };
 const ES_EINHEIT_EXTRA = {
   gramm: 'g', gr: 'g', kilo: 'kg', kilogramm: 'kg', liter: 'l', milliliter: 'ml',
   esslöffel: 'EL', essl: 'EL', teelöffel: 'TL', teel: 'TL',
@@ -10553,6 +10578,7 @@ function renderEssenStamm() {
   const neuBtn = document.getElementById('esNeuEintragBtn');
   neuBtn.style.display = liste && essenSheetId() ? '' : 'none';
   neuBtn.textContent = _esReiter === 'artikel' ? '+ Artikel' : '+ Rezept';
+  document.getElementById('esChatBtn').style.display = _esReiter === 'rezepte' && essenSheetId() ? '' : 'none';
   if (liste) {
     const inaktiv = esListe(_esReiter).filter(e => !sdIstAktiv(e)).length;
     document.getElementById('esInaktivLabel').textContent = `Inaktive zeigen${inaktiv ? ` (${inaktiv})` : ''}`;
@@ -10972,12 +10998,262 @@ function esFuehreZusammen(zielId, wegId) {
   return true;
 }
 
+// ── REZEPT AUS CHATGPT / CLAUDE (E3) ──────────────────────────
+// Prompt kopieren → im Chat verwenden → Antwort einfügen → Vorschau →
+// speichern. Ohne Vorschau wird nie gespeichert. Alles Eingefügte wird nur
+// als Text dargestellt. Dasselbe Format nutzt später die direkte Anbindung (E7).
+const ES_CHAT_FORMAT = 'familyflow-rezept-1';
+const esTagsBekannt = () => [...new Set(esAktive('rezepte').flatMap(r => esTeile(r.Tags)))].sort((a, b) => a.localeCompare(b, 'de'));
+
+function esChatPrompt() {
+  const beispiel = {
+    format: ES_CHAT_FORMAT, titel: 'Chili con Carne', portionen: 5, mahlzeit: ['Abend'], tags: ['Low Carb'], dauerMin: 40, werkzeug: 'topf', quelle: '',
+    zutaten: [{ artikel: 'Hackfleisch', menge: 600, einheit: 'g', hinweis: '' }, { artikel: 'Salz', menge: null, einheit: null, hinweis: 'nach Geschmack' }],
+    zubereitung: ['Hackfleisch anbraten.', 'Restliche Zutaten zugeben.'],
+  };
+  const artikel = esAktive('artikel').map(a => normZelle(a.Name)).sort((a, b) => a.localeCompare(b, 'de'));
+  return `Gib mir das Rezept, das wir besprochen haben oder das auf dem Foto steht, zum Import in meine App aus.
+
+Antworte nur mit einem JSON-Codeblock in genau diesem Format (das Beispiel zeigt nur den Aufbau):
+
+${JSON.stringify(beispiel, null, 2)}
+
+Regeln:
+- Genau ein Rezept. "format" bleibt unverändert.
+- "portionen": ganze Zahl, für die die Mengen gelten. Mengen nicht umrechnen. Fehlt die Angabe, nimm ${ES_STANDARD_PORTIONEN}.
+- "mahlzeit": eine oder mehrere von: ${MEAL_TIME_SLOTS.join(', ')}.
+- "tags": bevorzugt vorhandene verwenden: ${esTagsBekannt().join(', ') || 'noch keine vorhanden'}.
+- "werkzeug": eines von ${WERKZEUG_WOERTER.join(', ')} oder null.
+- "quelle": Link oder Buchtitel, falls bekannt, sonst leer.
+- "menge": Zahl mit Punkt als Dezimalzeichen, z. B. 0.5. Bei „nach Geschmack“ null.
+- "einheit": nur eine von: ${ES_EINHEITEN_AUSWAHL.filter(Boolean).join(', ')}. Ohne Menge null.
+- "artikel": nur der Name des Lebensmittels ohne Menge. Zustand wie „gewürfelt“ gehört in "hinweis". Jede Zutat einzeln, also Salz und Pfeffer getrennt.
+- Ist ein Lebensmittel in der Artikelliste unten enthalten, verwende genau diesen Namen.
+- Nichts erfinden: Ist eine Menge unleserlich oder unbekannt, setze null und schreibe „Menge unklar“ in "hinweis".
+- "zubereitung": Liste kurzer Schritte ohne Nummern.
+
+Artikelliste: ${artikel.join(', ') || 'noch leer'}`;
+}
+
+// Ende des {…}-Blocks ab "start" (Klammern in Texten zählen nicht), -1 = unvollständig
+function esBlockEnde(text, start) {
+  let tiefe = 0, inText = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (inText) { if (c === '\\') i++; else if (c === '"') inText = false; }
+    else if (c === '"') inText = true;
+    else if (c === '{') tiefe++;
+    else if (c === '}' && --tiefe === 0) return i + 1;
+  }
+  return -1;
+}
+function esLeseJson(text) {
+  const lies = (t) => {
+    const erg = { objekte: [], kaputt: false, offen: false };
+    let pos = t.indexOf('{');
+    for (let versuche = 0; pos >= 0 && versuche < 200; versuche++) {
+      const ende = esBlockEnde(t, pos);
+      let objekt = null;
+      if (ende > 0) {
+        const block = t.slice(pos, ende);
+        // überzählige Kommas am Ende von Listen verzeihen
+        for (const v of [block, block.replace(/,(\s*[}\]])/g, '$1')]) { try { objekt = JSON.parse(v); break; } catch (e) {} }
+      }
+      if (objekt) erg.objekte.push(objekt); else if (ende > 0) erg.kaputt = true; else erg.offen = true;
+      pos = t.indexOf('{', objekt ? ende : pos + 1); // sonst ab der nächsten Klammer neu versuchen
+    }
+    return erg;
+  };
+  const istRezept = (o) => 'format' in o || 'titel' in o || 'rezepte' in o;
+  const erst = lies(text);
+  if (erst.objekte.some(istRezept)) return erst;
+  // Manche Tastaturen und Chats machen aus " typografische Anführungszeichen
+  const zweit = lies(text.replace(/[“”„‟]/g, '"').replace(/\u00a0/g, ' '));
+  return zweit.objekte.some(istRezept) ? zweit : erst;
+}
+
+// Prüft die Antwort. Wirft bei Fehlern eine verständliche Meldung.
+function esPruefeChatRezept(text) {
+  if (!text.trim()) throw new Error('Bitte zuerst die Antwort aus dem Chat einfügen.');
+  if (text.length > 200000) throw new Error('Der Text ist zu lang für ein Rezept.');
+  const { objekte, kaputt, offen } = esLeseJson(text);
+  const rezepte = objekte.flatMap(o => (Array.isArray(o.rezepte) ? o.rezepte : [o])).filter(o => o && typeof o === 'object' && ('format' in o || 'titel' in o || 'zutaten' in o));
+  if (!rezepte.length) {
+    if (offen) throw new Error('Die Antwort ist unvollständig, das Ende fehlt. Bitte die ganze Antwort kopieren.');
+    if (kaputt) throw new Error('Das Rezept ist fehlerhaft aufgebaut. Bitte im Chat noch einmal ausgeben lassen.');
+    throw new Error('Kein Rezept im Text gefunden. Bitte im Chat den kopierten Prompt verwenden.');
+  }
+  if (rezepte.length > 1) throw new Error(`Der Text enthält ${rezepte.length} Rezepte. Bitte einzeln einfügen.`);
+  const o = rezepte[0], warnungen = [];
+  if (o.format !== ES_CHAT_FORMAT) {
+    throw new Error(o.format ? `Das Format „${String(o.format).slice(0, 40)}“ kennt die App nicht. Bitte den Prompt neu kopieren.` : 'Die Formatangabe fehlt. Bitte im Chat den kopierten Prompt verwenden.');
+  }
+  const txt = (w, max = 300) => (typeof w === 'string' || typeof w === 'number' ? String(w).replace(/\s+/g, ' ').trim().slice(0, max) : '');
+  const alsListe = (w) => (Array.isArray(w) ? w : w === null || w === undefined || w === '' ? [] : [w]);
+  const alsZahl = (w) => (typeof w === 'number' ? w : typeof w === 'string' && /^\d+([.,]\d+)?$/.test(w.trim()) ? parseFloat(w.replace(',', '.')) : NaN);
+
+  const titel = txt(o.titel, 150);
+  if (!titel) throw new Error('Der Titel des Rezepts fehlt.');
+  const portionen = alsZahl(o.portionen);
+  if (!Number.isInteger(portionen) || portionen < 1 || portionen > 50) throw new Error('Die Portionen fehlen oder sind keine ganze Zahl von 1 bis 50.');
+  if (!Array.isArray(o.zutaten) || !o.zutaten.length) throw new Error('Das Rezept enthält keine Zutaten.');
+  if (o.zutaten.length > 100) throw new Error('Das Rezept enthält mehr als 100 Zutaten.');
+
+  const zutaten = o.zutaten.map((z, i) => {
+    const name = txt(z?.artikel, 80).replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!name) throw new Error(`Bei Zutat ${i + 1} fehlt der Artikelname.`);
+    const erg = { name, menge: null, einheit: '', hinweis: txt(z.hinweis), warnung: '' };
+    if (z.menge !== null && z.menge !== undefined && z.menge !== '') {
+      const m = alsZahl(z.menge);
+      if (m > 0) erg.menge = runde3(m);
+      else { // nie still verwerfen
+        erg.hinweis = [erg.hinweis, `Menge laut Chat: ${txt(z.menge, 40) || '?'} ${txt(z.einheit, 20)}`.trim()].filter(Boolean).join(', ');
+        erg.warnung = 'Menge nicht lesbar';
+      }
+    }
+    if (erg.menge !== null) {
+      const e = txt(z.einheit, 20);
+      erg.einheit = e ? (esEinheit(e) || ES_EINHEITEN_AUSWAHL.find(x => x && x.toLowerCase() === e.toLowerCase()) || '') : 'Stück';
+      if (!erg.einheit) { erg.einheit = e; erg.warnung = `Einheit „${e}“ unbekannt`; }
+    }
+    if (/unklar|unleserlich/i.test(erg.hinweis) && !erg.warnung) erg.warnung = 'im Chat als unklar markiert';
+    return erg;
+  });
+
+  const mahlzeiten = [], fremd = [];
+  alsListe(o.mahlzeit).forEach(m => { const s = matchMealTimeSlot(txt(m)); if (s) { if (!mahlzeiten.includes(s)) mahlzeiten.push(s); } else if (txt(m)) fremd.push(txt(m, 40)); });
+  if (fremd.length) warnungen.push(`Unbekannte Mahlzeit weggelassen: ${fremd.join(', ')}`);
+  if (!mahlzeiten.length) warnungen.push('Keine Mahlzeit angegeben');
+  // vorhandene Schreibweise der Tags übernehmen
+  const bekannt = esTagsBekannt();
+  const tags = [...new Set(alsListe(o.tags).map(t => txt(t, 40).replace(/,/g, ' ').trim()).filter(Boolean).map(t => bekannt.find(b => normKey(b) === normKey(t)) || t))];
+  const neueTags = tags.filter(t => !bekannt.includes(t));
+  if (neueTags.length) warnungen.push(`Neue Tags: ${neueTags.join(', ')}`);
+  const dauer = alsZahl(o.dauerMin);
+  const werkzeug = WERKZEUG_WOERTER.find(w => w === txt(o.werkzeug).toLowerCase()) || '';
+  const schritte = (typeof o.zubereitung === 'string' ? o.zubereitung.split('\n') : alsListe(o.zubereitung)).map(s => txt(s, 2000).replace(/^\d+[.)]\s*/, '')).filter(Boolean);
+  if (!schritte.length) warnungen.push('Keine Zubereitung enthalten');
+  return { titel, portionen, zutaten, mahlzeiten, tags, dauer: dauer > 0 ? Math.round(dauer) : '', werkzeug, quelle: txt(o.quelle, 500),
+    zubereitung: schritte.length > 1 ? schritte.map((s, i) => `${i + 1}. ${s}`).join('\n') : schritte.join(''), warnungen };
+}
+
+let _esChat = null;
+function oeffneEsChat() {
+  _esChat = null;
+  document.getElementById('esChatPromptText').style.display = 'none';
+  zeigeEsChatSchritt();
+  document.getElementById('esChatModal').classList.add('open');
+  document.querySelector('#esChatModal .modal-box').scrollTop = 0;
+}
+function zeigeEsChatSchritt() {
+  document.getElementById('esChatEingabe').style.display = _esChat ? 'none' : '';
+  document.getElementById('esChatVorschau').style.display = _esChat ? '' : 'none';
+  document.getElementById('esChatTitel').textContent = _esChat ? 'Vorschau' : 'Rezept einfügen';
+  document.getElementById('esChatZurueck').textContent = _esChat ? 'Zurück' : 'Schließen';
+  document.getElementById('esChatWeiter').textContent = _esChat ? 'Speichern' : 'Prüfen';
+  document.getElementById('esChatFehler').style.display = 'none';
+}
+async function kopiereEsPrompt() {
+  const text = esChatPrompt();
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast('Prompt kopiert ✓ – jetzt im Chat einfügen');
+  } catch (e) { // Zwischenablage gesperrt → Text zum Markieren anzeigen
+    const el = document.getElementById('esChatPromptText');
+    el.value = text;
+    el.style.display = '';
+    el.focus(); el.select();
+    showToast('Kopieren nicht möglich – bitte den markierten Text von Hand kopieren.', 5000);
+  }
+}
+function esChatWeiter() {
+  if (_esChat) { speichereEsChat(); return; }
+  try {
+    _esChat = esPruefeChatRezept(document.getElementById('esChatText').value);
+  } catch (err) {
+    const el = document.getElementById('esChatFehler');
+    el.textContent = `⚠ ${err.message} Es wurde nichts gespeichert.`;
+    el.style.display = '';
+    return;
+  }
+  zeigeEsChatSchritt();
+  renderEsChatVorschau();
+}
+function renderEsChatVorschau() {
+  const r = _esChat, artikel = esListe('artikel');
+  const aktive = artikel.filter(sdIstAktiv).sort((a, b) => normZelle(a.Name).localeCompare(normZelle(b.Name), 'de'));
+  const doppelt = esAktive('rezepte').some(x => normKey(normZelle(x.Titel)) === normKey(r.titel));
+  const hinweise = [...(doppelt ? [`Ein Rezept „${r.titel}“ gibt es schon. Beim Speichern entsteht ein zweites.`] : []), ...r.warnungen];
+  const gezeigt = new Set();
+  const zeilen = r.zutaten.map(z => {
+    const gefunden = esFindeArtikel(artikel, z.name), key = normKey(z.name);
+    let zuordnung = '';
+    if (!gefunden && !gezeigt.has(key)) {
+      gezeigt.add(key);
+      const aehnlich = aktive.filter(a => [normZelle(a.Name), ...esSynonyme(a)].some(n => esAehnlich(n, z.name)));
+      const opt = (a) => `<option value="${escHtml(a.ID)}">= ${escHtml(a.Name)}</option>`;
+      // Gibt es Ähnliche, muss bewusst gewählt werden
+      zuordnung = `<select class="modal-input es-zuordnung" data-name="${escHtml(z.name)}" aria-label="Zuordnung für ${escHtml(z.name)}">
+        ${aehnlich.length ? '<option value="">– bitte wählen –</option>' : ''}
+        <option value="__neu__">+ „${escHtml(z.name)}“ neu anlegen</option>
+        ${aehnlich.length ? `<optgroup label="Ähnlich">${aehnlich.map(opt).join('')}</optgroup>` : ''}
+        <optgroup label="Alle Artikel">${aktive.filter(a => !aehnlich.includes(a)).map(opt).join('')}</optgroup></select>`;
+    }
+    const neben = [gefunden && normKey(normZelle(gefunden.Name)) !== key ? `→ ${normZelle(gefunden.Name)}` : '', z.hinweis, z.warnung && `⚠ ${z.warnung}`].filter(Boolean).join(' · ');
+    return `<div class="es-pruef"><div class="es-chat-zutat"><span><b>${escHtml(z.name)}</b>${neben ? `<span class="sd-zeile-neben es-block">${escHtml(neben)}</span>` : ''}</span>
+      <span class="gericht-detail-zutat-menge">${escHtml(esMenge(z.menge, z.einheit))}</span></div>${zuordnung}</div>`;
+  }).join('');
+  const badges = [...r.mahlzeiten, ...r.tags, esWerkzeugText(r.werkzeug), r.dauer && `${r.dauer} Min`].filter(Boolean);
+  document.getElementById('esChatVorschau').innerHTML = `
+    <div class="sd-zeile-haupt" style="font-size:1.05rem;margin-bottom:8px;">${escHtml(r.titel)}</div>
+    <div class="gericht-detail-tags">${[`${r.portionen} Portion${r.portionen === 1 ? '' : 'en'}`, ...badges].map(b => `<span class="essen-tag">${escHtml(b)}</span>`).join('')}</div>
+    ${hinweise.length ? `<div class="es-hinweise">${hinweise.map(h => `<div>⚠ ${escHtml(h)}</div>`).join('')}</div>` : ''}
+    <div class="gericht-detail-zutaten-label">Zutaten (${r.zutaten.length})</div>
+    ${gezeigt.size ? `<p class="sd-feld-hinweis" style="margin:0 0 4px;">${gezeigt.size === 1 ? 'Ein Artikel ist' : `${gezeigt.size} Artikel sind`} neu. Gibt es den Artikel schon unter anderem Namen, hier zuordnen. Die App merkt sich das.</p>` : ''}
+    ${zeilen}
+    ${r.zubereitung ? `<div class="gericht-detail-zutaten-label" style="margin-top:14px;">Zubereitung</div><div class="es-text">${escHtml(r.zubereitung)}</div>` : ''}
+    ${r.quelle ? `<div class="gericht-detail-zutaten-label">Quelle</div><div class="es-text">${escHtml(r.quelle)}</div>` : ''}`;
+  document.querySelector('#esChatModal .modal-box').scrollTop = 0;
+}
+function speichereEsChat() {
+  const r = _esChat, artikel = esListe('artikel'), rezepte = esListe('rezepte'), zutaten = esListe('zutaten');
+  const wahl = [...document.querySelectorAll('#esChatVorschau .es-zuordnung')];
+  const offen = wahl.find(s => !s.value);
+  if (offen) { showToast(`Bitte „${offen.dataset.name}“ zuordnen oder neu anlegen.`, 4000); offen.focus(); offen.scrollIntoView({ block: 'center' }); return; }
+  for (const s of wahl) {
+    if (s.value === '__neu__') continue;
+    const a = artikel.find(x => x.ID === s.value);
+    if (!a || !sdIstAktiv(a)) { showToast('Ein gewählter Artikel wurde inzwischen geändert. Bitte neu zuordnen.', 5000); renderEsChatVorschau(); return; }
+    if (!esFindeArtikel(artikel.filter(sdIstAktiv), s.dataset.name)) a.Synonyme = [...esSynonyme(a), s.dataset.name].join(', ');
+  }
+  const id = sdNeueId('rz_'), vorratNamen = esVorratNamen();
+  rezepte.push({ ID: id, Titel: r.titel, Basisportionen: r.portionen, Mahlzeit: r.mahlzeiten.join(', '), Tags: r.tags.join(', '), Werkzeug: r.werkzeug,
+    DauerMin: r.dauer, Zubereitung: r.zubereitung, Quelle: r.quelle, BildLink: '', TrelloID: '', Aktiv: 'TRUE' });
+  r.zutaten.forEach((z, i) => zutaten.push({ ID: sdNeueId('zt_'), RezeptID: id, ArtikelID: esArtikelSichern(artikel, z, vorratNamen).ID,
+    Menge: z.menge ?? '', Einheit: z.einheit, Hinweis: z.hinweis, Sortierung: i + 1 }));
+  esSpeichere('artikel', artikel);
+  esSpeichere('rezepte', rezepte);
+  esSpeichere('zutaten', zutaten);
+  _esChat = null;
+  document.getElementById('esChatText').value = '';
+  document.getElementById('esChatModal').classList.remove('open');
+  showToast('Rezept gespeichert ✓');
+  esAnsichtenAuffrischen();
+  zeigeEsRezept(id);
+}
+
 function setupEssenStamm() {
   const zu = (id) => () => document.getElementById(id).classList.remove('open');
   document.getElementById('esSuche').oninput = renderEssenStamm;
   document.getElementById('esInaktivZeigen').onchange = renderEssenStamm;
   document.getElementById('esSortierung').onchange = (e) => { _esFilter.sort = e.target.value; renderEsRezepte(); };
   document.getElementById('esNeuEintragBtn').onclick = () => (_esReiter === 'artikel' ? oeffneEsArtikelMaske(null) : oeffneEsRezeptMaske(null));
+  document.getElementById('esChatBtn').onclick = oeffneEsChat;
+  document.getElementById('esChatKopieren').onclick = kopiereEsPrompt;
+  document.getElementById('esChatWeiter').onclick = esChatWeiter;
+  document.getElementById('esChatZurueck').onclick = () => {
+    if (_esChat) { _esChat = null; zeigeEsChatSchritt(); } else document.getElementById('esChatModal').classList.remove('open');
+  };
   document.getElementById('esImportAbbrechen').onclick = zu('esImportModal');
   document.getElementById('esImportSpeichern').onclick = speichereTrelloImport;
   document.getElementById('esRezeptAbbrechen').onclick = zu('esRezeptModal');
