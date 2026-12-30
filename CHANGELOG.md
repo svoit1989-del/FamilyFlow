@@ -1,5 +1,13 @@
 # Changelog FamilyFlow
 
+## 1.16.0 – Essen Phase E2: Rezepte und Artikel verwalten
+- Bereich „Essen“ mit den Reitern Woche, Rezepte, Artikel und Prüfliste.
+- Rezepte: Suche (auch nach Zutaten), Filter nach Mahlzeit und Tags, Sortierung „lange nicht gegessen“ (berechnet aus „Gegessen“ und bisherigem Pool über den Titel).
+- Rezeptdetail: Portionen per − / + umrechnen, Vorratsstatus je Zutat (● da, ▲ fehlt, ○ Menge prüfen).
+- Rezeptmaske: anlegen, bearbeiten, ausblenden. Unbekannte Artikel werden erst nach Rückfrage angelegt.
+- Artikel: anlegen, bearbeiten, ausblenden, Synonyme, Umrechnungen (EL/TL/Stück/Packung), Dubletten zusammenführen. Beim Umbenennen bleibt der alte Name als Synonym.
+- Wochenplan, Vorschläge und Einkauf laufen unverändert über Trello.
+
 ## 1.15.0 – Essen Phase E1: Sheet, Artikelstamm und Trello-Import
 - Neue Karte „Essen: Rezepte & Artikel“ unter Familie: legt das Google Sheet „FamilyManager – Essen“ mit den Tabs Artikel, Rezepte, Zutaten und Wochenplan an oder verbindet ein vorhandenes. Die ID steht in den Stammdaten (`EssenSheetID`) und gilt so auf allen Geräten.
 - Import der Trello-Liste „Hauptgerichte“ mit Vorschau und Abfrage der Basisportionen. Trello wird nur gelesen. Schon importierte Karten (`TrelloID`) werden nie doppelt angelegt oder überschrieben; IDs leiten sich aus Karte bzw. Artikelname ab.
