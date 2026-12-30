@@ -1202,6 +1202,10 @@ button { cursor: pointer; border: none; background: none; font: inherit; }
 .es-chat-zutat { display: flex; justify-content: space-between; gap: 10px; font-size: 0.88rem; overflow-wrap: anywhere; }
 .es-chat-zutat .gericht-detail-zutat-menge { flex-shrink: 0; }
 .es-zuordnung { margin: 8px 0 0; }
+#esChatModal { align-items: flex-start; } /* oben, damit die Tastatur das Feld nicht verdeckt */
+.es-bild-btns { display: flex; gap: 8px; }
+.es-bild-btns .connect-btn { flex: 1; padding: 12px 6px; }
+.es-bild-btns .connect-btn:disabled { opacity: 0.5; }
 .es-hinweise { font-size: 0.8rem; line-height: 1.45; color: var(--status-mid); background: rgba(200,125,42,0.1); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 14px; overflow-wrap: anywhere; }
 .es-details summary { cursor: pointer; font-size: 0.85rem; font-weight: 700; color: var(--green); padding: 6px 0; }
 a.sd-link { display: inline-flex; align-items: center; text-decoration: none; }
@@ -2180,7 +2184,7 @@ select.modal-input { background: #fff; }
         <button class="vorschlag-btn" id="esNeuEintragBtn">+ Rezept</button>
       </div>
       <div id="esReiter" class="filter-chips"></div>
-      <button type="button" class="connect-btn secondary es-chat-btn" id="esChatBtn">✨ Rezept aus ChatGPT oder Claude einfügen</button>
+      <button type="button" class="connect-btn secondary es-chat-btn" id="esChatBtn">📋 Rezept einfügen: Text, Foto oder ChatGPT</button>
       <div class="sd-werkzeug" id="esWerkzeug">
         <input class="modal-input sd-suche" id="esSuche" type="search" placeholder="Suchen…" autocomplete="off">
         <label class="modal-check sd-inaktiv-check"><input type="checkbox" id="esInaktivZeigen"> <span id="esInaktivLabel">Inaktive zeigen</span></label>
@@ -2233,11 +2237,22 @@ select.modal-input { background: #fff; }
       <div class="modal-box">
         <div class="modal-title" id="esChatTitel"></div>
         <div id="esChatEingabe">
-          <p class="sd-text"><b>1.</b> Prompt kopieren und im Chat einfügen: nach der Besprechung eines Rezepts oder zusammen mit einem Foto davon.</p>
-          <button type="button" class="connect-btn" id="esChatKopieren">Prompt kopieren</button>
-          <textarea class="modal-input" id="esChatPromptText" rows="5" readonly style="display:none;margin-top:10px;" aria-label="Prompt"></textarea>
-          <label class="sd-text" for="esChatText" style="display:block;margin-top:16px;"><b>2.</b> Die Antwort aus dem Chat hier einfügen:</label>
-          <textarea class="modal-input" id="esChatText" rows="8" placeholder="Antwort einfügen…" spellcheck="false"></textarea>
+          <label class="modal-label" for="esChatText">Rezept hier eintippen oder einfügen</label>
+          <textarea class="modal-input" id="esChatText" rows="8" placeholder="Gulasch&#10;für 4 Personen&#10;500 g Rindfleisch&#10;3 Zwiebeln&#10;Zubereitung&#10;Fleisch anbraten …"></textarea>
+          <div class="es-bild-btns">
+            <button type="button" class="connect-btn secondary" id="esFotoBtn">📷 Foto aufnehmen</button>
+            <button type="button" class="connect-btn secondary" id="esBildBtn">🖼 Bild wählen</button>
+          </div>
+          <input type="file" id="esFotoDatei" accept="image/*" capture="environment" style="display:none;" />
+          <input type="file" id="esBildDatei" accept="image/*" style="display:none;" />
+          <div class="sd-feld-hinweis" id="esBildStatus" role="status" style="margin:8px 0 0;"></div>
+          <button type="button" class="sd-mini-btn" id="esBildDrehen" style="display:none;">↻ Bild drehen und neu lesen</button>
+          <details class="es-details" style="margin-top:12px;">
+            <summary>Genauer mit ChatGPT oder Claude</summary>
+            <p class="sd-text" style="margin-top:8px;">Prompt kopieren und im Chat einfügen, bei Bedarf mit Foto. Die Antwort oben ins Textfeld einfügen.</p>
+            <button type="button" class="connect-btn" id="esChatKopieren">Prompt kopieren</button>
+            <textarea class="modal-input" id="esChatPromptText" rows="5" readonly style="display:none;margin-top:10px;" aria-label="Prompt"></textarea>
+          </details>
         </div>
         <div id="esChatFehler" class="sheets-fehler" role="alert" style="display:none;"></div>
         <div id="esChatVorschau" style="display:none;"></div>
@@ -9035,7 +9050,7 @@ function setzeBrotvorrat(neu, { schreiben = true } = {}) {
 
 // ── FF-CORE: Anbindung von FamilyFlow ─────────────────────────
 ffApp.name = 'FamilyFlow';
-ffApp.version = '1.17.0';
+ffApp.version = '1.17.1';
 ffHooks.googleVerbunden = () => onGoogleConnected();
 ffHooks.statusGeaendert = () => { if (document.getElementById('sheetsStatus')) renderConnections(); };
 ffHooks.offeneNachreichen = () => { if (LS.get('ff_gegessen_offen', []).length) sendeGegessenWarteschlange(); };
@@ -10776,15 +10791,20 @@ function esZutatZeileHtml(z = {}) {
 function esMaskeWerte() {
   return JSON.stringify([...document.querySelectorAll('#esMaskeModal input, #esMaskeModal select, #esMaskeModal textarea')].map(e => (e.type === 'checkbox' ? e.checked : e.value)));
 }
-function oeffneEsRezeptMaske(id) {
-  const r = (id && esListe('rezepte').find(x => x.ID === id)) || { Basisportionen: ES_STANDARD_PORTIONEN, Mahlzeit: 'Abend', Aktiv: 'TRUE' };
+let _esAusText = false; // Maske wurde aus freiem Text oder Bild gefüllt
+function oeffneEsRezeptMaske(id, vorlage) {
+  _esAusText = !!vorlage;
+  const r = vorlage ? { Titel: vorlage.titel, Basisportionen: vorlage.portionen, DauerMin: vorlage.dauer, Mahlzeit: 'Abend', Werkzeug: vorlage.werkzeug,
+    Zubereitung: vorlage.zubereitung, Quelle: vorlage.quelle, Aktiv: 'TRUE' } : (id && esListe('rezepte').find(x => x.ID === id)) || { Basisportionen: ES_STANDARD_PORTIONEN, Mahlzeit: 'Abend', Aktiv: 'TRUE' };
   _esMaskeId = r.ID || null;
   const namen = {};
   esListe('artikel').forEach(a => { namen[a.ID] = normZelle(a.Name); });
-  const zutaten = r.ID ? esZutatenVon(r.ID).map(z => ({ ...z, name: namen[z.ArtikelID] || '' })) : [{}, {}, {}];
+  const zutaten = vorlage ? vorlage.zutaten.map(z => ({ name: z.name, Menge: z.menge ?? '', Einheit: z.einheit, Hinweis: z.hinweis })) : r.ID ? esZutatenVon(r.ID).map(z => ({ ...z, name: namen[z.ArtikelID] || '' })) : [{}, {}, {}];
   const mahlzeiten = esTeile(r.Mahlzeit);
-  document.getElementById('esMaskeTitel').textContent = r.ID ? 'Rezept bearbeiten' : 'Neues Rezept';
+  document.getElementById('esMaskeTitel').textContent = vorlage ? 'Rezept prüfen' : r.ID ? 'Rezept bearbeiten' : 'Neues Rezept';
   document.getElementById('esMaskeFelder').innerHTML = `
+    ${vorlage ? `<div class="es-hinweise"><div>Noch nicht gespeichert. Bitte alles prüfen, vor allem die Mengen.</div>${vorlage.hinweise.map(h => `<div>⚠ ${escHtml(h)}</div>`).join('')}</div>` : ''}
+    ${!vorlage && !r.ID ? '<button type="button" class="connect-btn es-chat-btn" id="erAusText" style="margin-bottom:14px;color:var(--forest);">📋 Aus Text oder Bild ausfüllen</button>' : ''}
     <label class="modal-label" for="erTitel">Titel *</label>
     <input class="modal-input" id="erTitel" autocomplete="off" value="${escHtml(r.Titel)}" />
     <div class="modal-grid2">
@@ -10809,6 +10829,8 @@ function oeffneEsRezeptMaske(id) {
     <label class="modal-label" for="erBild">Bild-Link</label>
     <input class="modal-input" id="erBild" autocomplete="off" placeholder="https://…" value="${escHtml(r.BildLink)}" />
     <label class="modal-check sd-aktiv"><input type="checkbox" id="erAktiv" ${sdIstAktiv(r) ? 'checked' : ''}> Aktiv (in der Rezeptliste zeigen)</label>`;
+  const ausText = document.getElementById('erAusText');
+  if (ausText) ausText.onclick = () => { if (schliesseEsMaske()) oeffneEsChat(); };
   const box = document.getElementById('erZutaten');
   box.onclick = (e) => {
     const zeile = e.target.closest('.es-zutat-zeile'), aktion = e.target.closest('[data-aktion]')?.dataset.aktion;
@@ -10836,8 +10858,10 @@ function oeffneEsRezeptMaske(id) {
   _esMaskeStand = esMaskeWerte();
 }
 function schliesseEsMaske() {
-  if (esMaskeWerte() !== _esMaskeStand && !confirm('Änderungen verwerfen?')) return;
+  if (esMaskeWerte() !== _esMaskeStand && !confirm('Änderungen verwerfen?')) return false;
   document.getElementById('esMaskeModal').classList.remove('open');
+  if (_esAusText) { _esAusText = false; oeffneEsChat(); } // Text ist noch da
+  return true;
 }
 function speichereEsRezept() {
   const fehler = (text, el) => { showToast(text, 4000); el?.focus(); };
@@ -10881,6 +10905,8 @@ function speichereEsRezept() {
   esSpeichere('rezepte', rezepte);
   esSpeichere('zutaten', [...alleZutaten.filter(z => z.RezeptID !== r.ID), ...eigene]);
   document.getElementById('esMaskeModal').classList.remove('open');
+  if (_esAusText) document.getElementById('esChatText').value = '';
+  _esAusText = false;
   showToast('Rezept gespeichert ✓');
   esAnsichtenAuffrischen();
 }
@@ -11074,7 +11100,7 @@ function esLeseJson(text) {
 
 // Prüft die Antwort. Wirft bei Fehlern eine verständliche Meldung.
 function esPruefeChatRezept(text) {
-  if (!text.trim()) throw new Error('Bitte zuerst die Antwort aus dem Chat einfügen.');
+  if (!text.trim()) throw new Error('Bitte zuerst ein Rezept eintippen, einfügen oder ein Bild lesen.');
   if (text.length > 200000) throw new Error('Der Text ist zu lang für ein Rezept.');
   const { objekte, kaputt, offen } = esLeseJson(text);
   const rezepte = objekte.flatMap(o => (Array.isArray(o.rezepte) ? o.rezepte : [o])).filter(o => o && typeof o === 'object' && ('format' in o || 'titel' in o || 'zutaten' in o));
@@ -11141,6 +11167,8 @@ let _esChat = null;
 function oeffneEsChat() {
   _esChat = null;
   document.getElementById('esChatPromptText').style.display = 'none';
+  document.getElementById('esBildDrehen').style.display = 'none';
+  if (!_esOcrLaeuft) esBildStatus('');
   zeigeEsChatSchritt();
   document.getElementById('esChatModal').classList.add('open');
   document.querySelector('#esChatModal .modal-box').scrollTop = 0;
@@ -11168,8 +11196,15 @@ async function kopiereEsPrompt() {
 }
 function esChatWeiter() {
   if (_esChat) { speichereEsChat(); return; }
+  const text = document.getElementById('esChatText').value;
   try {
-    _esChat = esPruefeChatRezept(document.getElementById('esChatText').value);
+    if (text.trim() && text.length <= 200000 && !esIstChatAntwort(text)) {
+      const f = esLeseFreitext(text);
+      document.getElementById('esChatModal').classList.remove('open');
+      oeffneEsRezeptMaske(null, f);
+      return;
+    }
+    _esChat = esPruefeChatRezept(text);
   } catch (err) {
     const el = document.getElementById('esChatFehler');
     el.textContent = `⚠ ${err.message} Es wurde nichts gespeichert.`;
@@ -11242,7 +11277,185 @@ function speichereEsChat() {
   zeigeEsRezept(id);
 }
 
+// ── REZEPT AUS FREIEM TEXT ODER BILD ──────────────────────────
+// Ohne KI: Zeilen werden wie beim Trello-Import zerlegt und zur Kontrolle in
+// die Rezeptmaske übernommen. Gespeichert wird erst dort.
+const esIstChatAntwort = (text) => /["“”„]\s*(format|titel|zutaten|artikel|zubereitung)\s*["“”„]\s*:/i.test(text);
+function esLeseFreitext(text) {
+  const PORTIONEN = /(?:^|\s|\()(?:für\s+)?(?:ca\.?\s*)?(\d{1,2})(?:\s*(?:-|–|bis)\s*\d{1,2})?\s*(?:portionen|portion|personen|person|pers\.?)(?![a-zäöü])|(?:portionen|personen)\s*:?\s*(\d{1,2})(?!\d)/i;
+  const NUR_MENGE = /^(?:[-*•]\s*)?[\d½¼¾⅓⅔⅛][\d.,/\s½¼¾⅓⅔⅛–-]*([a-zäöü]+)?\.?$/i;
+  let portionen = '', dauer = '', titel = '', inZubereitung = false, zutatGesehen = false;
+  const roh = text.replace(/\r/g, '').replace(/[\t|\u00a0]+/g, ' ').split('\n')
+    .map(z => z.replace(/^\s*(?:[•◦·▪●○©®»>+]|[eo¢](?=\s+\d))\s*/, '- ').replace(/\*\*|__|`/g, '').replace(/^\s*#+\s*/, '').replace(/[ ]+/g, ' ').trim()).filter(Boolean);
+  const zeilen = [];
+  for (let i = 0; i < roh.length; i++) {
+    let z = roh[i];
+    if (/^\d{1,2}:\d{2}(\s|$)/.test(z) && z.length < 25) continue; // Statusleiste im Screenshot
+    if (/^(zubereitung|anleitung|so geht|so wird|arbeitsschritte|vorgehen)(?![a-zäöü]).{0,20}$/i.test(z) && !/\d\s*min/i.test(z)) { inZubereitung = true; zeilen.push('Zubereitung'); continue; }
+    if (!inZubereitung) {
+      const p = z.match(PORTIONEN);
+      if (p && z.split(' ').length <= 6) {
+        if (!portionen) portionen = +(p[1] || p[2]);
+        if (/^zutaten/i.test(z)) { zutatGesehen = true; zeilen.push('Zutaten'); }
+        else if (!titel && !zutatGesehen) { // "Gulasch für 4 Personen"
+          const rest = z.slice(0, p.index).replace(/[\s,(:–-]+$/, '');
+          if (/[a-zäöü]{3}/i.test(rest)) titel = rest;
+        }
+        continue;
+      }
+      const d = z.match(/^(?:dauer|zeit|zubereitungszeit|gesamtzeit|kochzeit|arbeitszeit|zubereitung)\s*:?\s*(?:ca\.?\s*)?(\d+)\s*(min|std|stunde)/i);
+      if (d) { if (!dauer) dauer = +d[1] * (/^min/i.test(d[2]) ? 1 : 60); continue; }
+      // Webseiten kopieren Menge und Zutat oft in zwei Zeilen
+      const m = z.match(NUR_MENGE);
+      if (m && (!m[1] || esEinheit(m[1])) && roh[i + 1] && /^[a-zäöü]/i.test(roh[i + 1]) && !/^(zutaten|zubereitung)/i.test(roh[i + 1])) z += ' ' + roh[++i];
+      if (/^zutaten/i.test(z) || esParseZutat(z).menge !== null) zutatGesehen = true;
+      else if (!titel && !zutatGesehen && !/^-/.test(z) && !isUrlLine(z) && !/[.!?]$/.test(z) && z.length <= 80 && /[a-zäöü]{3}/i.test(z)) {
+        titel = z.replace(/^(titel|rezept)\s*:\s*/i, '');
+        continue;
+      }
+    }
+    zeilen.push(z);
+  }
+  const k = esZerlegeKarte(zeilen.join('\n'));
+  if (!k.zutaten.length) throw new Error('Keine Zutaten erkannt. Schreib jede Zutat in eine eigene Zeile, z. B. „500 g Hackfleisch“.');
+  const hinweise = [];
+  if (!titel) hinweise.push('Kein Titel erkannt, bitte eintragen.');
+  if (!portionen || portionen > 50) { hinweise.push(`Keine Portionen erkannt, ${ES_STANDARD_PORTIONEN} eingesetzt.`); portionen = ES_STANDARD_PORTIONEN; }
+  k.zutaten.filter(z => /^\d/.test(z.name)).forEach(z => hinweise.push(`Zutat nicht eindeutig lesbar: ${z.name}`));
+  // 5009 = 500 g, 11 = 1 l: häufige Lesefehler
+  k.zutaten.filter(z => z.einheit === 'Stück' && (z.menge >= 100 || z.menge === 11 || z.menge === 21)).forEach(z => hinweise.push(`Menge prüfen: ${z.menge} Stück ${z.name}`));
+  k.unsicher.forEach(u => hinweise.push(`Unsicher, als ${u.als === 'zutat' ? 'Zutat' : 'Zubereitung'} eingeordnet: „${u.zeile.slice(0, 80)}“`));
+  return { titel, portionen, dauer: dauer || k.dauer, werkzeug: k.werkzeug, zutaten: k.zutaten, zubereitung: k.zubereitung.join('\n'), quelle: k.quelle.join('\n'), hinweise };
+}
+
+// Texterkennung: dieselbe Technik wie im Posteingang (Tesseract, läuft auf dem
+// Gerät; das Bild wird weder gespeichert noch verschickt).
+const ES_OCR = {
+  skript: './vendor/tesseract/tesseract.min.js', worker: './vendor/tesseract/worker.min.js',
+  core: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@7.0.0',
+  sprache: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/deu@1.0.0/4.0.0_best_int',
+};
+let _esOcrWorker = null, _esOcrMelder = null, _esOcrLaeuft = false, _esBild = null;
+function esOcrWorker() {
+  if (_esOcrWorker) return _esOcrWorker;
+  _esOcrWorker = (async () => {
+    if (!window.Tesseract) {
+      await new Promise((ok, fehler) => {
+        const s = document.createElement('script');
+        s.src = ES_OCR.skript;
+        s.onload = ok;
+        s.onerror = () => fehler(new Error('Texterkennung konnte nicht geladen werden (offline?)'));
+        document.head.appendChild(s);
+      });
+    }
+    return Tesseract.createWorker('deu', 1, {
+      workerPath: ES_OCR.worker, workerBlobURL: false, corePath: ES_OCR.core, langPath: ES_OCR.sprache,
+      logger: (m) => _esOcrMelder?.(m),
+      errorHandler: (e) => ffLog('fehler', 'es_rezepte', `Texterkennung: ${e?.message || e}`),
+    });
+  })();
+  _esOcrWorker.catch(() => { _esOcrWorker = null; }); // nächster Versuch lädt neu
+  return _esOcrWorker;
+}
+// Bild verkleinern, drehen, Graustufen mit gestrecktem Kontrast
+async function esBildVorbereiten(datei, drehung) {
+  let bild;
+  try { bild = await createImageBitmap(datei, { imageOrientation: 'from-image' }); } catch (_) {
+    const url = URL.createObjectURL(datei);
+    bild = await new Promise((ok, fehler) => {
+      const img = new Image();
+      img.onload = () => ok(img);
+      img.onerror = () => fehler(new Error('Das Bild konnte nicht gelesen werden.'));
+      img.src = url;
+    });
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+  // kleine Bilder bis 2x vergrößern, sonst verschmelzen Buchstaben
+  const faktor = Math.min(2, 2400 / Math.max(bild.width, bild.height));
+  const w = Math.round(bild.width * faktor), h = Math.round(bild.height * faktor), quer = drehung % 180 !== 0;
+  const c = document.createElement('canvas');
+  c.width = quer ? h : w; c.height = quer ? w : h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.translate(c.width / 2, c.height / 2);
+  ctx.rotate(drehung * Math.PI / 180);
+  ctx.drawImage(bild, -w / 2, -h / 2, w, h);
+  bild.close?.();
+  const daten = ctx.getImageData(0, 0, c.width, c.height), px = daten.data, hist = new Uint32Array(256), n = px.length / 4;
+  for (let i = 0; i < px.length; i += 4) { px[i] = (px[i] * 299 + px[i + 1] * 587 + px[i + 2] * 114) / 1000 | 0; hist[px[i]]++; }
+  let lo = 0, hi = 255;
+  for (let s = 0; lo < 255 && (s += hist[lo]) <= n * 0.01; lo++);
+  for (let s = 0; hi > 0 && (s += hist[hi]) <= n * 0.01; hi--);
+  const spanne = Math.max(1, hi - lo);
+  for (let i = 0; i < px.length; i += 4) { px[i] = px[i + 1] = px[i + 2] = Math.max(0, Math.min(255, (px[i] - lo) * 255 / spanne)); px[i + 3] = 255; }
+  ctx.putImageData(daten, 0, 0);
+  return c;
+}
+function esBildStatus(text, fehler) {
+  const el = document.getElementById('esBildStatus');
+  el.textContent = text;
+  el.style.color = fehler ? 'var(--status-red)' : '';
+}
+// Typische Lesefehler in Zutatenzeilen, nur wo die Bedeutung eindeutig ist
+function esOcrZeile(zeile) {
+  return zeile.trim()
+    .replace(/^[lI|]\s+(?=[A-ZÄÖÜa-zäöü])/, '1 ')                              // "l Zwiebel"
+    .replace(/^(?:e{1,2}|o|[¢©®»«+°])\s+(?=[\dA-ZÄÖÜ])/, '- ')                  // Aufzählungspunkt
+    .replace(/(^|[^A-Za-zÄÖÜäöüß]|EL|TL)Ö[IlL|1]{1,3}(?![A-Za-zÄÖÜäöüß])/g, '$1Öl')
+    .replace(/^(\W*\d+(?:[.,/]\d+)?)\s*(EL|TL)(?=[A-ZÄÖÜ])/, '$1 $2 ')         // "2ELZucker"
+    .replace(/^(\W*\d+[.,]\d)(?:1[|Il]?|[|I])(?=\s+[A-ZÄÖÜ])/, '$1 l');                      // "1,51 Brühe" = 1,5 l
+}
+// Erkannter Text kommt ins Textfeld (mehrere Bilder nacheinander möglich)
+async function esBildLesen(datei) {
+  if (_esOcrLaeuft) return;
+  const feld = document.getElementById('esChatText'), knopf = ['esFotoBtn', 'esBildBtn', 'esBildDrehen', 'esChatWeiter'].map(i => document.getElementById(i));
+  if (datei) {
+    if (!/^image\//.test(datei.type || 'image/')) { showToast('Bitte ein Bild wählen.'); return; }
+    _esBild = { datei, drehung: 0, davor: feld.value.trim() };
+  } else if (_esBild) _esBild.drehung = (_esBild.drehung + 90) % 360; else return;
+  _esOcrLaeuft = true;
+  knopf.forEach(b => { b.disabled = true; });
+  document.getElementById('esChatFehler').style.display = 'none';
+  esBildStatus(_esOcrWorker ? 'Lese Bild…' : 'Lade Texterkennung (beim ersten Mal ca. 5 MB)…');
+  _esOcrMelder = (m) => { if (m.status === 'recognizing text') esBildStatus(`Lese Bild… ${Math.round((m.progress || 0) * 100)} %`); };
+  let gelesen = false;
+  try {
+    const canvas = await esBildVorbereiten(_esBild.datei, _esBild.drehung);
+    const { data } = await (await esOcrWorker()).recognize(canvas);
+    const text = String(data.text || '').split('\n').map(esOcrZeile).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    gelesen = true;
+    feld.value = [_esBild.davor, text].filter(Boolean).join('\n');
+    if (!text) esBildStatus('Kein Text erkannt. Bild drehen oder schärfer aufnehmen.', true);
+    else if (data.confidence < 60) esBildStatus('Schlecht lesbar. Bild drehen, schärfer aufnehmen oder den Text oben korrigieren.', true);
+    else esBildStatus('Text gelesen. Bitte Mengen mit dem Bild vergleichen, dann „Prüfen“.');
+  } catch (err) {
+    const msg = err?.message || String(err);
+    ffLog('fehler', 'es_rezepte', `Rezeptbild lesen: ${msg}`);
+    esBildStatus(`Das Bild konnte nicht gelesen werden: ${msg}`, true);
+  } finally {
+    _esOcrLaeuft = false;
+    _esOcrMelder = null;
+    knopf.forEach(b => { b.disabled = false; });
+    document.getElementById('esBildDrehen').style.display = gelesen ? '' : 'none';
+  }
+}
+function setupEsEinfuegen() {
+  [['esFotoBtn', 'esFotoDatei'], ['esBildBtn', 'esBildDatei']].forEach(([btn, datei]) => {
+    const el = document.getElementById(datei);
+    document.getElementById(btn).onclick = () => el.click();
+    el.onchange = () => { const f = el.files[0]; el.value = ''; if (f) esBildLesen(f); };
+  });
+  document.getElementById('esBildDrehen').onclick = () => esBildLesen(null);
+  const feld = document.getElementById('esChatText');
+  // Nach eigener Korrektur nicht mehr drehen, das würde sie überschreiben
+  feld.oninput = () => { document.getElementById('esBildDrehen').style.display = 'none'; };
+  feld.onpaste = (e) => {
+    const bild = [...(e.clipboardData?.files || [])].find(f => /^image\//.test(f.type));
+    if (bild && !e.clipboardData.getData('text/plain')) { e.preventDefault(); esBildLesen(bild); }
+  };
+}
+
 function setupEssenStamm() {
+  setupEsEinfuegen();
   const zu = (id) => () => document.getElementById(id).classList.remove('open');
   document.getElementById('esSuche').oninput = renderEssenStamm;
   document.getElementById('esInaktivZeigen').onchange = renderEssenStamm;

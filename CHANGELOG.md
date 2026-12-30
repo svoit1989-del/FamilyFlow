@@ -1,5 +1,11 @@
 # Changelog FamilyFlow
 
+## 1.17.1 – Rezept aus freiem Text, Foto oder Screenshot
+- „Rezept einfügen“ nimmt jetzt auch frei getippten oder kopierten Rezepttext an. Das Textfeld steht oben im Fenster und wird nicht mehr von der Tastatur verdeckt.
+- Foto aufnehmen oder Bild wählen: Text wird auf dem Gerät gelesen (Tesseract wie im Posteingang), das Bild wird weder gespeichert noch verschickt.
+- Freier Text landet zur Kontrolle in der Rezeptmaske, gespeichert wird erst dort. Unsichere Zeilen werden aufgelistet.
+- Auch über „+ Rezept“ → „Aus Text oder Bild ausfüllen“ erreichbar. Der Weg über ChatGPT oder Claude bleibt.
+
 ## 1.17.0 – Essen Phase E3: Rezepte aus ChatGPT oder Claude übernehmen
 - Essen → Rezepte → „Rezept aus ChatGPT oder Claude einfügen“: Prompt kopieren (mit erlaubten Einheiten, Tags und Artikelnamen), Antwort einfügen, prüfen, Vorschau, speichern.
 - Format `familyflow-rezept-1`, ergänzt um die freiwilligen Felder `werkzeug` und `quelle`. Text und Code-Markierungen um das JSON stören nicht; Fehler werden verständlich gemeldet und nichts wird gespeichert.
